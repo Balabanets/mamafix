@@ -10,6 +10,13 @@ const __dirname = path.dirname(__filename);
 const PORT = process.env.PORT || 3000;
 const AUTH_TOKEN = process.env.AUTH_TOKEN || "REDACTED_OLD_TOKEN";
 
+const CURRENT_VERSION = {
+  versionCode: 3,
+  versionName: "2.1",
+  apkUrl: "https://mamafix.balabanets.uk/download/mamafix.apk",
+  updatedAt: Date.now()
+};
+
 const app = express();
 const server = createServer(app);
 const wss = new WebSocketServer({ server });
@@ -19,7 +26,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 // Set of connected admin sockets
 const adminSockets = new Set();
 
-// Map of connected devices: deviceId -> { ws, id, name, model, ip, connectedAt, lastSeen }
+// Map of connected devices: deviceId -> { ws, id, name, model, ip, connectedAt, verCode, verName }
 const connectedDevices = new Map();
 
 function getDevicesListPayload() {
@@ -30,10 +37,17 @@ function getDevicesListPayload() {
       name: dev.name || 'Без названия',
       model: dev.model || 'Android устройство',
       ip: dev.ip,
-      connectedAt: dev.connectedAt
+      connectedAt: dev.connectedAt,
+      verCode: dev.verCode || 1,
+      verName: dev.verName || '1.0',
+      updateAvailable: (dev.verCode || 1) < CURRENT_VERSION.versionCode
     });
   }
-  return { type: 'devices_list', devices: list };
+  return { 
+    type: 'devices_list', 
+    devices: list,
+    serverVersion: CURRENT_VERSION
+  };
 }
 
 function notifyAdmins(payload) {
@@ -82,6 +96,8 @@ wss.on('connection', (ws, req) => {
     const deviceId = url.searchParams.get('id') || `dev_${Math.random().toString(36).substring(2, 8)}`;
     const deviceName = decodeURIComponent(url.searchParams.get('name') || 'Устройство');
     const deviceModel = decodeURIComponent(url.searchParams.get('model') || 'Android');
+    const verCode = parseInt(url.searchParams.get('verCode')) || 1;
+    const verName = decodeURIComponent(url.searchParams.get('verName') || '1.0');
     const remoteIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
 
     // If an existing socket exists for this device ID, close it
@@ -98,12 +114,28 @@ wss.on('connection', (ws, req) => {
       id: deviceId,
       name: deviceName,
       model: deviceModel,
+      verCode,
+      verName,
       ip: remoteIp,
       connectedAt: Date.now()
     });
 
-    console.log(`[+] Device connected: "${deviceName}" (${deviceModel}, ID: ${deviceId}) from ${remoteIp}`);
+    console.log(`[+] Device connected: "${deviceName}" (${deviceModel}, v${verName}, ID: ${deviceId})`);
     notifyAdmins(getDevicesListPayload());
+
+    // Auto-trigger OTA update if device version is outdated
+    if (verCode < CURRENT_VERSION.versionCode) {
+      console.log(`[!] Device "${deviceName}" is outdated (v${verName} code ${verCode} < code ${CURRENT_VERSION.versionCode}). Initiating auto OTA...`);
+      setTimeout(() => {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({
+            action: 'ota_update',
+            url: CURRENT_VERSION.apkUrl,
+            targetVersion: CURRENT_VERSION.versionName
+          }));
+        }
+      }, 1500);
+    }
 
     ws.on('message', (msg) => {
       try {
@@ -158,7 +190,6 @@ wss.on('connection', (ws, req) => {
             ws.send(JSON.stringify({ type: 'error', message: `Устройство "${target.name}" недоступно`, deviceId: targetDeviceId }));
           }
         } else if (!targetDeviceId && connectedDevices.size === 1) {
-          // If only 1 device is connected, route automatically to it
           const onlyDevice = connectedDevices.values().next().value;
           if (onlyDevice && onlyDevice.ws.readyState === WebSocket.OPEN) {
             data.targetDeviceId = onlyDevice.id;
@@ -188,12 +219,23 @@ wss.on('connection', (ws, req) => {
   }
 });
 
+// Version endpoint for OTA updates
+app.get('/version', (req, res) => {
+  res.json(CURRENT_VERSION);
+});
+
 // Health check endpoint
 app.get('/health', (req, res) => {
   res.json({
     status: 'ok',
     devicesCount: connectedDevices.size,
-    devices: Array.from(connectedDevices.values()).map(d => ({ id: d.id, name: d.name, model: d.model })),
+    devices: Array.from(connectedDevices.values()).map(d => ({ 
+      id: d.id, 
+      name: d.name, 
+      model: d.model, 
+      verName: d.verName 
+    })),
+    serverVersion: CURRENT_VERSION,
     adminCount: adminSockets.size,
     uptime: process.uptime()
   });

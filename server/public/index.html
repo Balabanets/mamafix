@@ -21,6 +21,8 @@
       --danger-text: #fca5a5;
       --term-bg: #020617;
       --term-text: #22c55e;
+      --purple: #7c3aed;
+      --purple-hover: #6d28d9;
     }
 
     * { box-sizing: border-box; }
@@ -105,6 +107,8 @@
     .btn-secondary:hover { background: #475569; }
     .btn-download { background: #059669; }
     .btn-download:hover { background: #047857; }
+    .btn-ota { background: var(--purple); }
+    .btn-ota:hover { background: var(--purple-hover); }
 
     /* Device Selector Toolbar */
     .devices-toolbar {
@@ -321,8 +325,9 @@
       <span id="deviceInfo" class="device-info-badge"></span>
     </div>
 
-    <div style="display: flex; gap: 10px; align-items: center;">
+    <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
       <span id="statusBadge" class="status offline">Устройство не выбрано</span>
+      <button class="btn btn-ota" onclick="triggerOtaUpdate()" title="Обновить приложение на телефоне по воздуху">🔄 Обновить OTA</button>
       <button class="btn btn-warn" onclick="requestSession()">🔔 Запросить сессию</button>
       <button class="btn" onclick="takeScreenshot()">📸 Скриншот</button>
     </div>
@@ -385,6 +390,7 @@
     let selectedDeviceId = localStorage.getItem('mamafix_selected_device') || '';
     let ws = null;
     let reconnectTimer = null;
+    let serverVersion = null;
 
     function saveAndReconnectToken() {
       token = tokenInput.value.trim();
@@ -401,9 +407,12 @@
     function updateSelectedDeviceUI() {
       const dev = currentDevices.find(d => d.id === selectedDeviceId);
       if (dev) {
-        badge.textContent = `${dev.name} (Онлайн)`;
+        const verStr = dev.verName ? `v${dev.verName}` : '';
+        badge.textContent = `${dev.name} (Онлайн ${verStr})`;
         badge.className = 'status online';
-        deviceInfo.textContent = `Модель: ${dev.model} | IP: ${dev.ip || '—'}`;
+        
+        const otaNotice = dev.updateAvailable ? ' | ⚠️ Доступно обновление OTA' : ' | ✅ Актуальная версия';
+        deviceInfo.textContent = `Модель: ${dev.model} | Версия: ${verStr}${otaNotice} | IP: ${dev.ip || '—'}`;
       } else {
         if (currentDevices.length > 0) {
           selectedDeviceId = currentDevices[0].id;
@@ -417,8 +426,9 @@
       }
     }
 
-    function renderDeviceSelect(devices) {
+    function renderDeviceSelect(devices, sVer) {
       currentDevices = devices || [];
+      if (sVer) serverVersion = sVer;
       deviceSelect.innerHTML = '';
 
       if (currentDevices.length === 0) {
@@ -433,7 +443,9 @@
       currentDevices.forEach(d => {
         const opt = document.createElement('option');
         opt.value = d.id;
-        opt.textContent = `📱 ${d.name} (${d.model})`;
+        const verStr = d.verName ? ` [v${d.verName}]` : '';
+        const otaTag = d.updateAvailable ? ' ⬆️ Update' : '';
+        opt.textContent = `📱 ${d.name} (${d.model})${verStr}${otaTag}`;
         if (d.id === selectedDeviceId) {
           opt.selected = true;
         }
@@ -478,7 +490,7 @@
           const data = JSON.parse(e.data);
           
           if (data.type === 'devices_list') {
-            renderDeviceSelect(data.devices);
+            renderDeviceSelect(data.devices, data.serverVersion);
             appendOutput(`[*] Список устройств обновлен (в сети: ${data.devices.length})`);
           } else if (data.type === 'screenshot') {
             if (!selectedDeviceId || data.deviceId === selectedDeviceId) {
@@ -499,6 +511,10 @@
               showBanner(`«${devName}» ОТКЛОНИЛ(А) запрос на доступ.`, 'banner-error');
               appendOutput(`\n[!] ❌ «${devName}» ОТКЛОНИЛ(А) доступ.\n`);
             }
+          } else if (data.type === 'ota_status') {
+            const devName = data.deviceName || 'Устройство';
+            showBanner(`OTA [${devName}]: ${data.status}`, 'banner-warn');
+            appendOutput(`\n[🔄 OTA «${devName}»] ${data.status}\n`);
           } else if (data.type === 'error') {
             appendOutput(`\n[!] Ошибка: ${data.message}\n`);
           }
@@ -601,6 +617,29 @@
       }
       ws.send(JSON.stringify({ targetDeviceId: selectedDeviceId, action: 'screenshot' }));
       appendOutput('[*] Запрос скриншота отправлен...');
+    }
+
+    function triggerOtaUpdate() {
+      if (!selectedDeviceId) {
+        alert('Выберите целевое устройство для обновления!');
+        return;
+      }
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        appendOutput('[!] Ошибка: Панель не подключена к серверу');
+        return;
+      }
+      const dev = currentDevices.find(d => d.id === selectedDeviceId);
+      const name = dev ? dev.name : 'устройство';
+      
+      if (!confirm(`Отправить команду на авто-обновление (OTA) для «${name}»?`)) return;
+
+      ws.send(JSON.stringify({ 
+        targetDeviceId: selectedDeviceId, 
+        action: 'ota_update',
+        url: `${window.location.origin}/download/mamafix.apk`
+      }));
+      showBanner(`Команда OTA обновления отправлена на «${name}»...`, 'banner-warn');
+      appendOutput(`[🔄] Команда OTA обновления отправлена на «${name}»...`);
     }
 
     connectWebSocket();

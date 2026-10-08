@@ -119,6 +119,21 @@ object AdbManager {
         }
     }
 
+    suspend fun installPackage(file: File, onProgress: suspend (Float, String) -> Unit = { _, _ -> }): Result<Boolean> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val c = client ?: return@withContext Result.failure(IllegalStateException("ADB client is not connected"))
+            try {
+                c.install.install(file, flags = listOf("-r", "-d")).collect { progress ->
+                    onProgress(progress.percentage, progress.statusText)
+                }
+                Result.success(true)
+            } catch (e: Exception) {
+                Log.e(TAG, "Install failed: ${e.message}", e)
+                Result.failure(e)
+            }
+        }
+    }
+
     fun disconnect() {
         try {
             client?.close()

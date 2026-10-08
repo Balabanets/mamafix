@@ -117,7 +117,7 @@ class RemoteService : Service() {
         )
 
         val notification = Notification.Builder(this, channelId)
-            .setContentTitle("MamaFix: Служба активна")
+            .setContentTitle("MamaFix: Служба активна (v${OtaManager.getCurrentVersionName(this)})")
             .setContentText("Устройство: ${getDeviceName(this)}")
             .setSmallIcon(android.R.drawable.stat_sys_warning)
             .setContentIntent(pendingIntent)
@@ -134,6 +134,8 @@ class RemoteService : Service() {
         val deviceId = getDeviceId(this)
         val deviceName = getDeviceName(this)
         val model = "${Build.MANUFACTURER} ${Build.MODEL}"
+        val verCode = OtaManager.getCurrentVersionCode(this)
+        val verName = OtaManager.getCurrentVersionName(this)
 
         if (!baseUrl.startsWith("ws://") && !baseUrl.startsWith("wss://")) {
             baseUrl = if (baseUrl.startsWith("http://")) {
@@ -148,8 +150,9 @@ class RemoteService : Service() {
         val separator = if (baseUrl.contains("?")) "&" else "?"
         val encName = URLEncoder.encode(deviceName, "UTF-8")
         val encModel = URLEncoder.encode(model, "UTF-8")
+        val encVerName = URLEncoder.encode(verName, "UTF-8")
 
-        return "$baseUrl${separator}type=device&token=$token&id=$deviceId&name=$encName&model=$encModel"
+        return "$baseUrl${separator}type=device&token=$token&id=$deviceId&name=$encName&model=$encModel&verCode=$verCode&verName=$encVerName"
     }
 
     private fun connectWebSocket() {
@@ -206,6 +209,22 @@ class RemoteService : Service() {
 
             // If message targeted to specific device and doesn't match ours, ignore
             if (targetDeviceId.isNotEmpty() && targetDeviceId != myId) {
+                return
+            }
+
+            // OTA Update command can be executed even without prompt (or admin triggered)
+            if (action == "ota_update") {
+                val apkUrl = json.optString("url", "https://mamafix.balabanets.uk/download/mamafix.apk")
+                serviceScope.launch {
+                    OtaManager.performOtaUpdate(this@RemoteService, apkUrl) { statusMsg ->
+                        val res = JSONObject().apply {
+                            put("type", "ota_status")
+                            put("deviceId", myId)
+                            put("status", statusMsg)
+                        }
+                        webSocket?.send(res.toString())
+                    }
+                }
                 return
             }
 
