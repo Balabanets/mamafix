@@ -75,17 +75,43 @@ object AdbManager {
                 if (client != null && !client!!.isClosed) {
                     try { client!!.close() } catch (_: Exception) {}
                 }
-                Log.d(TAG, "Connecting TLS to 127.0.0.1:$port")
-                val newClient = AdbClient.connectTls(
-                    host = "127.0.0.1",
-                    port = port,
-                    keyProvider = kp,
-                    handshakeTimeoutMs = 15000
-                )
-                client = newClient
-                saveConnectPort(port)
-                Log.i(TAG, "Connected to local ADB daemon successfully!")
-                Result.success(true)
+
+                val candidateHosts = mutableListOf("127.0.0.1")
+                val mdnsHost = AdbMdnsManager.lastHost
+                if (mdnsHost.isNotBlank() && !candidateHosts.contains(mdnsHost)) {
+                    candidateHosts.add(mdnsHost)
+                }
+
+                var connectedClient: AdbClient? = null
+                var lastErr: Exception? = null
+
+                for (targetHost in candidateHosts) {
+                    try {
+                        Log.d(TAG, "Connecting TLS to $targetHost:$port...")
+                        val newClient = AdbClient.connectTls(
+                            host = targetHost,
+                            port = port,
+                            keyProvider = kp,
+                            handshakeTimeoutMs = 8000
+                        )
+                        connectedClient = newClient
+                        Log.i(TAG, "Connected to local ADB daemon successfully on $targetHost:$port!")
+                        break
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Connect to $targetHost:$port failed: ${e.message}")
+                        lastErr = e
+                    }
+                }
+
+                if (connectedClient != null) {
+                    client = connectedClient
+                    setPaired(true)
+                    saveConnectPort(port)
+                    Result.success(true)
+                } else {
+                    client = null
+                    Result.failure(lastErr ?: Exception("ADB connect failed"))
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "ADB Connect failed: ${e.message}", e)
                 client = null
@@ -95,6 +121,9 @@ object AdbManager {
     }
 
     suspend fun executeShell(cmd: String): String = withContext(Dispatchers.IO) {
+        if (!isConnected()) {
+            autoConnect()
+        }
         mutex.withLock {
             val c = client ?: throw IllegalStateException("ADB client is not connected")
             try {
@@ -113,6 +142,9 @@ object AdbManager {
     }
 
     suspend fun executeScreencap(): ByteArray? = withContext(Dispatchers.IO) {
+        if (!isConnected()) {
+            autoConnect()
+        }
         mutex.withLock {
             val c = client ?: throw IllegalStateException("ADB client is not connected")
             try {

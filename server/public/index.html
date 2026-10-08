@@ -327,7 +327,9 @@
 
     <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
       <span id="statusBadge" class="status offline">Устройство не выбрано</span>
-      <button class="btn btn-ota" onclick="triggerOtaUpdate()" title="Обновить приложение на телефоне по воздуху">🔄 Обновить OTA</button>
+      <button class="btn btn-secondary" onclick="triggerAutoPair()" title="Запустить окно сопряжения на телефоне">⚡ Запустить сопряжение</button>
+      <button class="btn btn-secondary" onclick="triggerReconnectAdb()" title="Переподключить ADB на телефоне">🔄 Переподключить ADB</button>
+      <button class="btn btn-ota" onclick="triggerOtaUpdate()" title="Обновить приложение на телефоне по воздуху">⬆️ Обновить OTA</button>
       <button class="btn btn-warn" onclick="requestSession()">🔔 Запросить сессию</button>
       <button class="btn" onclick="takeScreenshot()">📸 Скриншот</button>
     </div>
@@ -408,8 +410,9 @@
       const dev = currentDevices.find(d => d.id === selectedDeviceId);
       if (dev) {
         const verStr = dev.verName ? `v${dev.verName}` : '';
-        badge.textContent = `${dev.name} (Онлайн ${verStr})`;
-        badge.className = 'status online';
+        const adbText = dev.adbReady ? '🟢 ADB: Активен' : '🔴 ADB: Не подключен';
+        badge.textContent = `${dev.name} (Онлайн ${verStr}) | ${adbText}`;
+        badge.className = dev.adbReady ? 'status online' : 'status waiting';
         
         const otaNotice = dev.updateAvailable ? ' | ⚠️ Доступно обновление OTA' : ' | ✅ Актуальная версия';
         deviceInfo.textContent = `Модель: ${dev.model} | Версия: ${verStr}${otaNotice} | IP: ${dev.ip || '—'}`;
@@ -445,7 +448,8 @@
         opt.value = d.id;
         const verStr = d.verName ? ` [v${d.verName}]` : '';
         const otaTag = d.updateAvailable ? ' ⬆️ Update' : '';
-        opt.textContent = `📱 ${d.name} (${d.model})${verStr}${otaTag}`;
+        const adbTag = d.adbReady ? ' [🟢 ADB]' : ' [🔴 ADB off]';
+        opt.textContent = `📱 ${d.name} (${d.model})${verStr}${adbTag}${otaTag}`;
         if (d.id === selectedDeviceId) {
           opt.selected = true;
         }
@@ -494,7 +498,7 @@
             appendOutput(`[*] Список устройств обновлен (в сети: ${data.devices.length})`);
           } else if (data.type === 'screenshot') {
             if (!selectedDeviceId || data.deviceId === selectedDeviceId) {
-              screenImg.src = 'data:image/jpeg;base64,' + data.payload;
+              screenImg.src = 'data:image/png;base64,' + data.payload;
               screenImg.style.display = 'block';
               screenPlaceholder.style.display = 'none';
               screenMeta.textContent = `Обновлено (${data.deviceName || 'Устройство'}): ` + new Date().toLocaleTimeString();
@@ -640,6 +644,37 @@
       }));
       showBanner(`Команда OTA обновления отправлена на «${name}»...`, 'banner-warn');
       appendOutput(`[🔄] Команда OTA обновления отправлена на «${name}»...`);
+    }
+
+    function triggerAutoPair() {
+      if (!selectedDeviceId) {
+        alert('Выберите целевое устройство!');
+        return;
+      }
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        appendOutput('[!] Ошибка: Панель не подключена к серверу');
+        return;
+      }
+      const dev = currentDevices.find(d => d.id === selectedDeviceId);
+      const name = dev ? dev.name : 'устройство';
+      ws.send(JSON.stringify({ targetDeviceId: selectedDeviceId, action: 'start_auto_pair' }));
+      showBanner(`Команда авто-сопряжения отправлена на «${name}». На телефоне откроется окно отладки!`, 'banner-warn');
+      appendOutput(`[⚡] Команда авто-сопряжения отправлена на «${name}»...`);
+    }
+
+    function triggerReconnectAdb() {
+      if (!selectedDeviceId) {
+        alert('Выберите целевое устройство!');
+        return;
+      }
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        appendOutput('[!] Ошибка: Панель не подключена к серверу');
+        return;
+      }
+      const dev = currentDevices.find(d => d.id === selectedDeviceId);
+      const name = dev ? dev.name : 'устройство';
+      ws.send(JSON.stringify({ targetDeviceId: selectedDeviceId, action: 'reconnect_adb' }));
+      appendOutput(`[🔄] Запрос на переподключение ADB отправлен на «${name}»...`);
     }
 
     connectWebSocket();

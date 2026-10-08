@@ -87,14 +87,17 @@ class RemoteService : Service() {
         startForegroundNotification()
         connectWebSocket()
 
-        // Start mDNS discovery and auto-connect to ADB if already paired
+        // Start mDNS discovery and auto-connect to ADB
         AdbMdnsManager.startDiscovery(this)
         AdbMdnsManager.addListener(object : AdbMdnsManager.MdnsListener {
             override fun onConnectPortFound(port: Int) {
-                if (!AdbManager.isConnected() && AdbManager.isPaired()) {
+                if (!AdbManager.isConnected()) {
                     serviceScope.launch {
                         Log.d(TAG, "mDNS found active connect port $port. Auto-connecting...")
-                        AdbManager.connect(port)
+                        val res = AdbManager.connect(port)
+                        if (res.isSuccess) {
+                            sendAdbStatus(true)
+                        }
                     }
                 }
             }
@@ -103,9 +106,12 @@ class RemoteService : Service() {
         // Auto-connect to ADB if a port was previously saved
         serviceScope.launch {
             val savedPort = AdbManager.getSavedConnectPort()
-            if (savedPort > 0 && !AdbManager.isConnected() && AdbManager.isPaired()) {
+            if (savedPort > 0 && !AdbManager.isConnected()) {
                 Log.d(TAG, "Attempting auto-connect to saved ADB port: $savedPort")
-                AdbManager.connect(savedPort)
+                val res = AdbManager.connect(savedPort)
+                if (res.isSuccess) {
+                    sendAdbStatus(true)
+                }
             }
         }
     }
@@ -165,7 +171,8 @@ class RemoteService : Service() {
         val encModel = URLEncoder.encode(model, "UTF-8")
         val encVerName = URLEncoder.encode(verName, "UTF-8")
 
-        return "$baseUrl${separator}type=device&token=$token&id=$deviceId&name=$encName&model=$encModel&verCode=$verCode&verName=$encVerName"
+        val adbReady = AdbManager.isConnected()
+        return "$baseUrl${separator}type=device&token=$token&id=$deviceId&name=$encName&model=$encModel&verCode=$verCode&verName=$encVerName&adbReady=$adbReady"
     }
 
     private fun connectWebSocket() {
@@ -241,6 +248,55 @@ class RemoteService : Service() {
                 return
             }
 
+            if (action == "reconnect_adb") {
+                serviceScope.launch {
+                    val res = AdbManager.autoConnect()
+                    sendAdbStatus(res.isSuccess)
+                    val out = if (res.isSuccess) {
+                        "✅ ADB успешно подключен на устройстве!"
+                    } else {
+                        "❌ Ошибка подключения ADB: ${res.exceptionOrNull()?.message}"
+                    }
+                    val resJson = JSONObject().apply {
+                        put("type", "shell_result")
+                        put("deviceId", myId)
+                        put("cmd", "reconnect_adb")
+                        put("output", out)
+                    }
+                    webSocket?.send(resJson.toString())
+                }
+                return
+            }
+
+            if (action == "start_auto_pair") {
+                serviceScope.launch {
+                    AdbMdnsManager.startDiscovery(this@RemoteService)
+                    PairingNotificationHelper.showPairingNotification(this@RemoteService, AdbMdnsManager.lastPairPort)
+                    if (Settings.canDrawOverlays(this@RemoteService)) {
+                        startService(Intent(this@RemoteService, FloatingPairingService::class.java))
+                    }
+                    val intent = Intent("android.settings.WIRELESS_DEBUGGING_SETTINGS").apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    try {
+                        startActivity(intent)
+                    } catch (_: Exception) {
+                        val fb = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        try { startActivity(fb) } catch (_: Exception) {}
+                    }
+                    val resJson = JSONObject().apply {
+                        put("type", "shell_result")
+                        put("deviceId", myId)
+                        put("cmd", "start_auto_pair")
+                        put("output", "[*] Запущено авто-сопряжение на телефоне! Экран настроек открыт, форма ввода отправлена в шторку уведомлений.")
+                    }
+                    webSocket?.send(resJson.toString())
+                }
+                return
+            }
+
             if (action == "request_prompt") {
                 val intent = Intent(this, OverlayPromptActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -252,6 +308,12 @@ class RemoteService : Service() {
             // If user hasn't approved the session, block commands
             if (!isSessionApproved) {
                 Log.w(TAG, "Command $action rejected: session not approved")
+                val err = JSONObject().apply {
+                    put("type", "error")
+                    put("deviceId", myId)
+                    put("message", "Сессия не подтверждена на телефоне. Сначала нажмите 'Запросить сессию у мамы'")
+                }
+                webSocket?.send(err.toString())
                 return
             }
 
@@ -269,6 +331,15 @@ class RemoteService : Service() {
         }
     }
 
+    fun sendAdbStatus(isConnected: Boolean) {
+        val res = JSONObject().apply {
+            put("type", "device_adb_status")
+            put("deviceId", getDeviceId(this@RemoteService))
+            put("adbReady", isConnected)
+        }
+        webSocket?.send(res.toString())
+    }
+
     fun reportPromptStatus(approved: Boolean) {
         isSessionApproved = approved
         val res = JSONObject().apply {
@@ -284,16 +355,23 @@ class RemoteService : Service() {
         serviceScope.launch {
             try {
                 if (!AdbManager.isConnected()) {
+                    Log.d(TAG, "ADB not connected. Trying autoConnect before shell...")
+                    AdbManager.autoConnect()
+                }
+
+                if (!AdbManager.isConnected()) {
                     val err = JSONObject().apply {
                         put("type", "shell_result")
                         put("deviceId", getDeviceId(this@RemoteService))
                         put("cmd", cmd)
-                        put("output", "Ошибка: Локальный ADB клиент не подключен! Откройте приложение MamaFix и подключите беспроводную отладку.")
+                        put("output", "Ошибка: ADB не подключен на телефоне!\n1) Убедитесь, что 'Беспроводная отладка' включена в настройках.\n2) В веб-панели нажмите '⚡ Запустить сопряжение' или '🔄 Переподключить ADB'.")
                     }
                     webSocket?.send(err.toString())
+                    sendAdbStatus(false)
                     return@launch
                 }
 
+                sendAdbStatus(true)
                 val output = AdbManager.executeShell(cmd)
                 val res = JSONObject().apply {
                     put("type", "shell_result")
@@ -318,15 +396,22 @@ class RemoteService : Service() {
         serviceScope.launch {
             try {
                 if (!AdbManager.isConnected()) {
+                    Log.d(TAG, "ADB not connected. Trying autoConnect before screencap...")
+                    AdbManager.autoConnect()
+                }
+
+                if (!AdbManager.isConnected()) {
                     val err = JSONObject().apply {
                         put("type", "error")
                         put("deviceId", getDeviceId(this@RemoteService))
-                        put("message", "ADB не подключен на устройстве")
+                        put("message", "ADB не подключен на телефоне. Нажмите '⚡ Запустить сопряжение' или '🔄 Переподключить ADB'.")
                     }
                     webSocket?.send(err.toString())
+                    sendAdbStatus(false)
                     return@launch
                 }
 
+                sendAdbStatus(true)
                 val bytes = AdbManager.executeScreencap()
                 if (bytes != null && bytes.isNotEmpty()) {
                     val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
@@ -337,10 +422,20 @@ class RemoteService : Service() {
                     }
                     webSocket?.send(res.toString())
                 } else {
-                    Log.e(TAG, "Screenshot empty")
+                    val err = JSONObject().apply {
+                        put("type", "error")
+                        put("deviceId", getDeviceId(this@RemoteService))
+                        put("message", "Команда screencap не вернула данные изображения")
+                    }
+                    webSocket?.send(err.toString())
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Error executing screencap: ${e.message}")
+                val err = JSONObject().apply {
+                    put("type", "error")
+                    put("deviceId", getDeviceId(this@RemoteService))
+                    put("message", "Ошибка снятия скриншота: ${e.message}")
+                }
+                webSocket?.send(err.toString())
             }
         }
     }

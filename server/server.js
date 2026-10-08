@@ -11,8 +11,8 @@ const PORT = process.env.PORT || 3000;
 const AUTH_TOKEN = process.env.AUTH_TOKEN || "REDACTED_OLD_TOKEN";
 
 const CURRENT_VERSION = {
-  versionCode: 4,
-  versionName: "2.2",
+  versionCode: 5,
+  versionName: "2.3",
   apkUrl: "https://mamafix.balabanets.uk/download/mamafix.apk",
   updatedAt: Date.now()
 };
@@ -40,6 +40,7 @@ function getDevicesListPayload() {
       connectedAt: dev.connectedAt,
       verCode: dev.verCode || 1,
       verName: dev.verName || '1.0',
+      adbReady: !!dev.adbReady,
       updateAvailable: (dev.verCode || 1) < CURRENT_VERSION.versionCode
     });
   }
@@ -98,6 +99,7 @@ wss.on('connection', (ws, req) => {
     const deviceModel = decodeURIComponent(url.searchParams.get('model') || 'Android');
     const verCode = parseInt(url.searchParams.get('verCode')) || 1;
     const verName = decodeURIComponent(url.searchParams.get('verName') || '1.0');
+    const adbReady = url.searchParams.get('adbReady') === 'true';
     const remoteIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
 
     // If an existing socket exists for this device ID, close it
@@ -116,11 +118,12 @@ wss.on('connection', (ws, req) => {
       model: deviceModel,
       verCode,
       verName,
+      adbReady,
       ip: remoteIp,
       connectedAt: Date.now()
     });
 
-    console.log(`[+] Device connected: "${deviceName}" (${deviceModel}, v${verName}, ID: ${deviceId})`);
+    console.log(`[+] Device connected: "${deviceName}" (${deviceModel}, v${verName}, ADB: ${adbReady}, ID: ${deviceId})`);
     notifyAdmins(getDevicesListPayload());
 
     // Auto-trigger OTA update if device version is outdated
@@ -148,6 +151,14 @@ wss.on('connection', (ws, req) => {
         if (parsed && typeof parsed === 'object') {
           parsed.deviceId = deviceId;
           parsed.deviceName = deviceName;
+          if (parsed.type === 'device_adb_status') {
+            const currentDev = connectedDevices.get(deviceId);
+            if (currentDev) {
+              currentDev.adbReady = !!parsed.adbReady;
+              console.log(`[*] Device "${deviceName}" ADB status updated: ${currentDev.adbReady}`);
+              notifyAdmins(getDevicesListPayload());
+            }
+          }
           notifyAdmins(parsed);
         } else {
           notifyAdmins({ type: 'raw', deviceId, payload: messageStr });
