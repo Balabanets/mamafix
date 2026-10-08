@@ -94,7 +94,7 @@
                 android:fontFamily="monospace" />
         </LinearLayout>
 
-        <!-- Local Embedded ADB Card -->
+        <!-- Local Embedded ADB Card (Zero-Port Auto-Discovery) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -106,20 +106,48 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Встроенный ADB (Беспроводная отладка)"
+                android:text="Управление ADB (Без Shizuku)"
                 android:textColor="#38BDF8"
-                android:textSize="15sp"
+                android:textSize="16sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/tvAdbStatus"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="8dp"
                 android:text="Статус ADB: Не подключен"
                 android:textColor="#EF4444"
                 android:textSize="14sp"
                 android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvMdnsStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Авто-поиск: Ожидание сети..."
+                android:textColor="#94A3B8"
+                android:textSize="12sp" />
+
+            <!-- BIG 1-CLICK AUTO PAIR BUTTON -->
+            <Button
+                android:id="@+id/btnAutoPair"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:layout_marginTop="12dp"
+                android:backgroundTint="#0284C7"
+                android:text="⚡ Начать сопряжение в 1 клик"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="ℹ️ Порты искать НЕ нужно! Приложение найдет порт само. Вы лишь введете 6 цифр кода в шторку уведомлений."
+                android:textColor="#CBD5E1"
+                android:textSize="12sp" />
 
             <Button
                 android:id="@+id/btnOpenDevSettings"
@@ -127,96 +155,120 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:backgroundTint="#334155"
-                android:text="Открыть «Беспроводная отладка»" />
+                android:text="⚙️ Открыть настройки разработчика" />
 
-            <!-- Pairing Block -->
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:text="1. Разовое сопряжение (код из 6 цифр):"
-                android:textColor="#CBD5E1"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-
-            <LinearLayout
+            <Button
+                android:id="@+id/btnAutoConnect"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:orientation="horizontal">
+                android:backgroundTint="#059669"
+                android:text="🔄 Авто-подключение к ADB" />
 
-                <EditText
-                    android:id="@+id/etPairPort"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:background="#0F172A"
-                    android:hint="Порт (напр. 38192)"
-                    android:inputType="number"
-                    android:padding="10dp"
-                    android:textColor="#FFFFFF"
-                    android:textColorHint="#64748B"
-                    android:textSize="13sp" />
+            <!-- Collapsible manual mode toggle -->
+            <TextView
+                android:id="@+id/tvToggleManual"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="▶ Ввести порты вручную (если нужно)"
+                android:textColor="#64748B"
+                android:textSize="12sp"
+                android:padding="4dp" />
 
-                <EditText
-                    android:id="@+id/etPairCode"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:background="#0F172A"
-                    android:hint="Код (6 цифр)"
-                    android:inputType="number"
-                    android:padding="10dp"
-                    android:textColor="#FFFFFF"
-                    android:textColorHint="#64748B"
-                    android:textSize="13sp" />
-            </LinearLayout>
-
-            <Button
-                android:id="@+id/btnPairAdb"
+            <!-- Manual mode container (hidden by default) -->
+            <LinearLayout
+                android:id="@+id/layoutManual"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:backgroundTint="#0284C7"
-                android:text="Выполнить сопряжение (Pair)" />
+                android:orientation="vertical"
+                android:visibility="gone">
 
-            <!-- Connect Block -->
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:text="2. Порт подключения (из главного экрана отладки):"
-                android:textColor="#CBD5E1"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:orientation="horizontal">
-
-                <EditText
-                    android:id="@+id/etConnectPort"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:background="#0F172A"
-                    android:hint="Порт подключения (напр. 41295)"
-                    android:inputType="number"
-                    android:padding="10dp"
-                    android:textColor="#FFFFFF"
-                    android:textColorHint="#64748B"
-                    android:textSize="13sp" />
-
-                <Button
-                    android:id="@+id/btnConnectAdb"
+                <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:backgroundTint="#059669"
-                    android:text="Подключить" />
+                    android:text="Ручное сопряжение (порт и 6 цифр):"
+                    android:textColor="#CBD5E1"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/etPairPort"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="#0F172A"
+                        android:hint="Порт (напр. 38192)"
+                        android:inputType="number"
+                        android:padding="8dp"
+                        android:textColor="#FFFFFF"
+                        android:textColorHint="#64748B"
+                        android:textSize="13sp" />
+
+                    <EditText
+                        android:id="@+id/etPairCode"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:background="#0F172A"
+                        android:hint="Код (6 цифр)"
+                        android:inputType="number"
+                        android:padding="8dp"
+                        android:textColor="#FFFFFF"
+                        android:textColorHint="#64748B"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/btnPairAdb"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:backgroundTint="#0284C7"
+                    android:text="Выполнить сопряжение (вручную)" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="Ручное подключение (порт):"
+                    android:textColor="#CBD5E1"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/etConnectPort"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="#0F172A"
+                        android:hint="Порт подключения"
+                        android:inputType="number"
+                        android:padding="8dp"
+                        android:textColor="#FFFFFF"
+                        android:textColorHint="#64748B"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btnConnectAdb"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:backgroundTint="#059669"
+                        android:text="Подключить" />
+                </LinearLayout>
             </LinearLayout>
         </LinearLayout>
 

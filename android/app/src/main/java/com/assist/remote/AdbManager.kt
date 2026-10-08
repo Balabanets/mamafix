@@ -47,6 +47,7 @@ object AdbManager {
                 )
                 if (result.isSuccess) {
                     Log.i(TAG, "Pairing successful!")
+                    setPaired(true)
                     Result.success(true)
                 } else {
                     val ex = result.exceptionOrNull() ?: Exception("Unknown pairing error")
@@ -58,6 +59,13 @@ object AdbManager {
                 Result.failure(e)
             }
         }
+    }
+
+    suspend fun autoConnect(): Result<Boolean> {
+        if (isConnected()) return Result.success(true)
+        val port = AdbMdnsManager.lastConnectPort ?: getSavedConnectPort()
+        if (port <= 0) return Result.failure(IllegalStateException("Порт подключения еще не обнаружен"))
+        return connect(port)
     }
 
     suspend fun connect(port: Int): Result<Boolean> = withContext(Dispatchers.IO) {
@@ -146,8 +154,20 @@ object AdbManager {
         return prefs?.getInt(KEY_CONNECT_PORT, 0) ?: 0
     }
 
-    private fun saveConnectPort(port: Int) {
+    fun saveConnectPort(port: Int) {
         val prefs = appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs?.edit()?.putInt(KEY_CONNECT_PORT, port)?.apply()
+    }
+
+    private const val KEY_IS_PAIRED = "adb_is_paired"
+
+    fun isPaired(): Boolean {
+        val prefs = appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs?.getBoolean(KEY_IS_PAIRED, false) ?: false
+    }
+
+    fun setPaired(paired: Boolean) {
+        val prefs = appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs?.edit()?.putBoolean(KEY_IS_PAIRED, paired)?.apply()
     }
 }

@@ -11,8 +11,8 @@ const PORT = process.env.PORT || 3000;
 const AUTH_TOKEN = process.env.AUTH_TOKEN || "REDACTED_OLD_TOKEN";
 
 const CURRENT_VERSION = {
-  versionCode: 3,
-  versionName: "2.1",
+  versionCode: 4,
+  versionName: "2.2",
   apkUrl: "https://mamafix.balabanets.uk/download/mamafix.apk",
   updatedAt: Date.now()
 };

@@ -9,6 +9,7 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
     <application
         android:allowBackup="true"
@@ -35,6 +36,20 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name=".PairingReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.assist.remote.ACTION_PAIR_INPUT" />
+                <action android:name="com.assist.remote.ACTION_OPEN_SETTINGS" />
+                <action android:name="com.assist.remote.ACTION_CANCEL_PAIRING" />
+            </intent-filter>
+        </receiver>
+
+        <service
+            android:name=".FloatingPairingService"
+            android:exported="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

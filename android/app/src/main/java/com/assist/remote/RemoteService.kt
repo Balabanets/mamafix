@@ -87,10 +87,23 @@ class RemoteService : Service() {
         startForegroundNotification()
         connectWebSocket()
 
+        // Start mDNS discovery and auto-connect to ADB if already paired
+        AdbMdnsManager.startDiscovery(this)
+        AdbMdnsManager.addListener(object : AdbMdnsManager.MdnsListener {
+            override fun onConnectPortFound(port: Int) {
+                if (!AdbManager.isConnected() && AdbManager.isPaired()) {
+                    serviceScope.launch {
+                        Log.d(TAG, "mDNS found active connect port $port. Auto-connecting...")
+                        AdbManager.connect(port)
+                    }
+                }
+            }
+        })
+
         // Auto-connect to ADB if a port was previously saved
         serviceScope.launch {
             val savedPort = AdbManager.getSavedConnectPort()
-            if (savedPort > 0 && !AdbManager.isConnected()) {
+            if (savedPort > 0 && !AdbManager.isConnected() && AdbManager.isPaired()) {
                 Log.d(TAG, "Attempting auto-connect to saved ADB port: $savedPort")
                 AdbManager.connect(savedPort)
             }
