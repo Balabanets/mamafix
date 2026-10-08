@@ -2,6 +2,7 @@ import express from 'express';
 import { createServer } from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 import path from 'path';
+import fs from 'fs';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -9,10 +10,11 @@ const __dirname = path.dirname(__filename);
 
 const PORT = process.env.PORT || 3000;
 const AUTH_TOKEN = process.env.AUTH_TOKEN || "REDACTED_OLD_TOKEN";
+const FLEET_FILE = path.join(__dirname, 'devices.json');
 
 const CURRENT_VERSION = {
-  versionCode: 5,
-  versionName: "2.3",
+  versionCode: 6,
+  versionName: "2.4",
   apkUrl: "https://mamafix.balabanets.uk/download/mamafix.apk",
   updatedAt: Date.now()
 };
@@ -20,6 +22,8 @@ const CURRENT_VERSION = {
 const app = express();
 const server = createServer(app);
 const wss = new WebSocketServer({ server });
+
+app.use(express.json());
 
 // Disable caching for index.html to guarantee instant updates in browser
 app.use((req, res, next) => {
@@ -36,24 +40,67 @@ app.use(express.static(path.join(__dirname, 'public')));
 // Set of connected admin sockets
 const adminSockets = new Set();
 
-// Map of connected devices: deviceId -> { ws, id, name, model, ip, connectedAt, verCode, verName }
-const connectedDevices = new Map();
+// Active device sockets: deviceId -> WebSocket
+const activeDeviceSockets = new Map();
+
+// Persistent Fleet Registry: deviceId -> Device Record
+const fleet = new Map();
+
+function loadFleet() {
+  try {
+    if (fs.existsSync(FLEET_FILE)) {
+      const data = JSON.parse(fs.readFileSync(FLEET_FILE, 'utf-8'));
+      if (Array.isArray(data)) {
+        for (const item of data) {
+          if (item && item.id) {
+            fleet.set(item.id, item);
+          }
+        }
+      }
+      console.log(`[*] Loaded ${fleet.size} devices from persistent fleet file (${FLEET_FILE})`);
+    }
+  } catch (err) {
+    console.error('[!] Error loading fleet file:', err.message);
+  }
+}
+
+function saveFleet() {
+  try {
+    const list = Array.from(fleet.values());
+    fs.writeFileSync(FLEET_FILE, JSON.stringify(list, null, 2), 'utf-8');
+  } catch (err) {
+    console.error('[!] Error saving fleet file:', err.message);
+  }
+}
+
+loadFleet();
 
 function getDevicesListPayload() {
   const list = [];
-  for (const [id, dev] of connectedDevices.entries()) {
+  for (const [id, dev] of fleet.entries()) {
+    const isOnline = activeDeviceSockets.has(id) && activeDeviceSockets.get(id).readyState === WebSocket.OPEN;
     list.push({
       id: dev.id,
       name: dev.name || 'Без названия',
       model: dev.model || 'Android устройство',
       ip: dev.ip,
-      connectedAt: dev.connectedAt,
+      firstSeen: dev.firstSeen || Date.now(),
+      lastSeen: dev.lastSeen || Date.now(),
+      isOnline,
       verCode: dev.verCode || 1,
       verName: dev.verName || '1.0',
-      adbReady: !!dev.adbReady,
-      updateAvailable: (dev.verCode || 1) < CURRENT_VERSION.versionCode
+      adbReady: isOnline ? !!dev.adbReady : false,
+      updateAvailable: (dev.verCode || 1) < CURRENT_VERSION.versionCode,
+      notes: dev.notes || ''
     });
   }
+
+  // Sort: online devices first, then by lastSeen desc
+  list.sort((a, b) => {
+    if (a.isOnline === b.isOnline) return (b.lastSeen || 0) - (a.lastSeen || 0);
+    return a.isOnline ? -1 : 1;
+  });
+
   return { 
     type: 'devices_list', 
     devices: list,
@@ -112,33 +159,62 @@ wss.on('connection', (ws, req) => {
     const adbReady = url.searchParams.get('adbReady') === 'true';
     const remoteIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
 
-    // If an existing socket exists for this device ID, close it
-    if (connectedDevices.has(deviceId)) {
-      const old = connectedDevices.get(deviceId);
-      if (old.ws !== ws && old.ws.readyState === WebSocket.OPEN) {
+    // Replace old socket if already active
+    if (activeDeviceSockets.has(deviceId)) {
+      const old = activeDeviceSockets.get(deviceId);
+      if (old !== ws && old.readyState === WebSocket.OPEN) {
         console.log(`[~] Replacing existing socket for device: ${deviceName} (${deviceId})`);
-        old.ws.close(1000, 'Replaced by new connection');
+        old.close(1000, 'Replaced by new connection');
       }
     }
 
-    connectedDevices.set(deviceId, {
-      ws,
-      id: deviceId,
-      name: deviceName,
-      model: deviceModel,
-      verCode,
-      verName,
-      adbReady,
-      ip: remoteIp,
-      connectedAt: Date.now()
-    });
+    const isNew = !fleet.has(deviceId);
+    let devRecord = fleet.get(deviceId);
+    if (!devRecord) {
+      devRecord = {
+        id: deviceId,
+        name: deviceName,
+        model: deviceModel,
+        ip: remoteIp,
+        firstSeen: Date.now(),
+        lastSeen: Date.now(),
+        verCode,
+        verName,
+        adbReady,
+        notes: ''
+      };
+      fleet.set(deviceId, devRecord);
+    } else {
+      // Update fields if changed
+      if (deviceName && deviceName !== 'Устройство' && !devRecord.customRenamed) {
+        devRecord.name = deviceName;
+      }
+      devRecord.model = deviceModel || devRecord.model;
+      devRecord.ip = remoteIp;
+      devRecord.lastSeen = Date.now();
+      devRecord.verCode = verCode;
+      devRecord.verName = verName;
+      devRecord.adbReady = adbReady;
+    }
 
-    console.log(`[+] Device connected: "${deviceName}" (${deviceModel}, v${verName}, ADB: ${adbReady}, ID: ${deviceId})`);
+    saveFleet();
+    activeDeviceSockets.set(deviceId, ws);
+
+    console.log(`[+] Device connected: "${devRecord.name}" (${devRecord.model}, v${verName}, ADB: ${adbReady}, ID: ${deviceId})`);
+
+    if (isNew) {
+      console.log(`[🎉] New device registered into fleet: "${devRecord.name}" (${deviceId})`);
+      notifyAdmins({
+        type: 'new_device_discovered',
+        device: devRecord
+      });
+    }
+
     notifyAdmins(getDevicesListPayload());
 
     // Auto-trigger OTA update if device version is outdated
     if (verCode < CURRENT_VERSION.versionCode) {
-      console.log(`[!] Device "${deviceName}" is outdated (v${verName} code ${verCode} < code ${CURRENT_VERSION.versionCode}). Initiating auto OTA...`);
+      console.log(`[!] Device "${devRecord.name}" is outdated (v${verName} code ${verCode} < code ${CURRENT_VERSION.versionCode}). Initiating auto OTA...`);
       setTimeout(() => {
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({
@@ -159,13 +235,16 @@ wss.on('connection', (ws, req) => {
         } catch (_) {}
 
         if (parsed && typeof parsed === 'object') {
+          const currentDev = fleet.get(deviceId);
           parsed.deviceId = deviceId;
-          parsed.deviceName = deviceName;
+          parsed.deviceName = currentDev ? currentDev.name : deviceName;
+
           if (parsed.type === 'device_adb_status') {
-            const currentDev = connectedDevices.get(deviceId);
             if (currentDev) {
               currentDev.adbReady = !!parsed.adbReady;
-              console.log(`[*] Device "${deviceName}" ADB status updated: ${currentDev.adbReady}`);
+              currentDev.lastSeen = Date.now();
+              saveFleet();
+              console.log(`[*] Device "${currentDev.name}" ADB status updated: ${currentDev.adbReady}`);
               notifyAdmins(getDevicesListPayload());
             }
           }
@@ -179,62 +258,105 @@ wss.on('connection', (ws, req) => {
     });
 
     ws.on('close', () => {
-      const current = connectedDevices.get(deviceId);
-      if (current && current.ws === ws) {
-        connectedDevices.delete(deviceId);
-        console.log(`[-] Device disconnected: "${deviceName}" (${deviceId})`);
+      const currentSocket = activeDeviceSockets.get(deviceId);
+      if (currentSocket === ws) {
+        activeDeviceSockets.delete(deviceId);
+        const currentDev = fleet.get(deviceId);
+        if (currentDev) {
+          currentDev.lastSeen = Date.now();
+          saveFleet();
+          console.log(`[-] Device went offline: "${currentDev.name}" (${deviceId})`);
+        }
         notifyAdmins(getDevicesListPayload());
       }
     });
 
     ws.on('error', (err) => {
-      console.error(`[!] Socket error on device "${deviceName}":`, err.message);
+      console.error(`[!] Socket error on device "${deviceId}":`, err.message);
     });
 
   } else if (clientType === 'admin') {
     adminSockets.add(ws);
     console.log(`[+] Admin web client connected (total admins: ${adminSockets.size})`);
     
-    // Immediately send full list of connected devices
+    // Immediately send full list of fleet devices
     ws.send(JSON.stringify(getDevicesListPayload()));
 
     ws.on('message', (msg) => {
       try {
         const data = JSON.parse(msg.toString());
 
-        if (data.action === 'get_devices') {
+        if (data.action === 'get_devices' || data.action === 'get_fleet') {
           ws.send(JSON.stringify(getDevicesListPayload()));
           return;
         }
 
+        if (data.action === 'rename_device') {
+          const targetId = data.targetDeviceId;
+          const newName = (data.name || '').trim();
+          if (targetId && newName && fleet.has(targetId)) {
+            const dev = fleet.get(targetId);
+            dev.name = newName;
+            dev.customRenamed = true;
+            saveFleet();
+            console.log(`[✏️] Device "${targetId}" renamed to "${newName}"`);
+            
+            // Sync new name to device if currently connected
+            const targetWs = activeDeviceSockets.get(targetId);
+            if (targetWs && targetWs.readyState === WebSocket.OPEN) {
+              targetWs.send(JSON.stringify({ action: 'set_device_name', name: newName }));
+            }
+            notifyAdmins(getDevicesListPayload());
+          }
+          return;
+        }
+
+        if (data.action === 'delete_device') {
+          const targetId = data.targetDeviceId;
+          if (targetId && fleet.has(targetId)) {
+            const dev = fleet.get(targetId);
+            fleet.delete(targetId);
+            saveFleet();
+            console.log(`[🗑️] Device "${targetId}" (${dev.name}) removed from fleet registry`);
+            notifyAdmins(getDevicesListPayload());
+          }
+          return;
+        }
+
         const targetDeviceId = data.targetDeviceId;
-        let target = null;
+        let targetDev = null;
+        let targetWs = null;
 
         if (targetDeviceId) {
-          if (connectedDevices.has(targetDeviceId)) {
-            target = connectedDevices.get(targetDeviceId);
+          if (fleet.has(targetDeviceId)) {
+            targetDev = fleet.get(targetDeviceId);
+            targetWs = activeDeviceSockets.get(targetDeviceId);
           } else {
-            for (const dev of connectedDevices.values()) {
+            // Try lookup by name or prefix
+            for (const [id, dev] of fleet.entries()) {
               if (dev.name.toLowerCase() === targetDeviceId.toLowerCase() || dev.id.startsWith(targetDeviceId)) {
-                target = dev;
+                targetDev = dev;
                 data.targetDeviceId = dev.id;
+                targetWs = activeDeviceSockets.get(dev.id);
                 break;
               }
             }
           }
         }
 
-        if (target) {
-          if (target.ws.readyState === WebSocket.OPEN) {
-            target.ws.send(JSON.stringify(data));
-          } else {
-            ws.send(JSON.stringify({ type: 'error', message: `Устройство "${target.name}" недоступно`, deviceId: target.id }));
-          }
-        } else if (!targetDeviceId && connectedDevices.size === 1) {
-          const onlyDevice = connectedDevices.values().next().value;
-          if (onlyDevice && onlyDevice.ws.readyState === WebSocket.OPEN) {
-            data.targetDeviceId = onlyDevice.id;
-            onlyDevice.ws.send(JSON.stringify(data));
+        if (targetWs && targetWs.readyState === WebSocket.OPEN) {
+          targetWs.send(JSON.stringify(data));
+        } else if (targetDev) {
+          const lastTimeStr = new Date(targetDev.lastSeen).toLocaleTimeString();
+          ws.send(JSON.stringify({ 
+            type: 'error', 
+            message: `Устройство «${targetDev.name}» оффлайн (последний раз было в сети: ${lastTimeStr})`, 
+            deviceId: targetDev.id 
+          }));
+        } else if (!targetDeviceId && activeDeviceSockets.size === 1) {
+          const onlySocket = activeDeviceSockets.values().next().value;
+          if (onlySocket && onlySocket.readyState === WebSocket.OPEN) {
+            onlySocket.send(JSON.stringify(data));
           }
         } else {
           ws.send(JSON.stringify({ type: 'error', message: 'Целевое устройство не выбрано или оффлайн' }));
@@ -260,6 +382,39 @@ wss.on('connection', (ws, req) => {
   }
 });
 
+// REST API for Fleet Management
+app.get('/api/fleet', (req, res) => {
+  res.json(getDevicesListPayload());
+});
+
+app.post('/api/fleet/rename', (req, res) => {
+  const { id, name } = req.body || {};
+  if (!id || !name || !fleet.has(id)) {
+    return res.status(400).json({ error: 'Device not found or invalid name' });
+  }
+  const dev = fleet.get(id);
+  dev.name = name.trim();
+  dev.customRenamed = true;
+  saveFleet();
+  const targetWs = activeDeviceSockets.get(id);
+  if (targetWs && targetWs.readyState === WebSocket.OPEN) {
+    targetWs.send(JSON.stringify({ action: 'set_device_name', name: dev.name }));
+  }
+  notifyAdmins(getDevicesListPayload());
+  res.json({ success: true, device: dev });
+});
+
+app.delete('/api/fleet/:id', (req, res) => {
+  const id = req.params.id;
+  if (!fleet.has(id)) {
+    return res.status(404).json({ error: 'Device not found' });
+  }
+  fleet.delete(id);
+  saveFleet();
+  notifyAdmins(getDevicesListPayload());
+  res.json({ success: true });
+});
+
 // Version endpoint for OTA updates
 app.get('/version', (req, res) => {
   res.json(CURRENT_VERSION);
@@ -269,12 +424,14 @@ app.get('/version', (req, res) => {
 app.get('/health', (req, res) => {
   res.json({
     status: 'ok',
-    devicesCount: connectedDevices.size,
-    devices: Array.from(connectedDevices.values()).map(d => ({ 
+    fleetTotal: fleet.size,
+    onlineDevices: activeDeviceSockets.size,
+    devices: Array.from(fleet.values()).map(d => ({ 
       id: d.id, 
       name: d.name, 
       model: d.model, 
-      verName: d.verName 
+      verName: d.verName,
+      isOnline: activeDeviceSockets.has(d.id)
     })),
     serverVersion: CURRENT_VERSION,
     adminCount: adminSockets.size,

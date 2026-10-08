@@ -248,6 +248,17 @@ class RemoteService : Service() {
                 return
             }
 
+            if (action == "set_device_name") {
+                val newName = json.optString("name")
+                if (newName.isNotBlank()) {
+                    val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    prefs.edit().putString(KEY_DEVICE_NAME, newName).apply()
+                    startForegroundNotification()
+                    Log.i(TAG, "Device name updated from server to: $newName")
+                }
+                return
+            }
+
             if (action == "reconnect_adb") {
                 serviceScope.launch {
                     val res = AdbManager.autoConnect()

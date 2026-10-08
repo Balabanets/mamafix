@@ -71,16 +71,17 @@ function updatePrompt() {
 
 function printDevicesTable() {
   if (devices.length === 0) {
-    console.log(`${C.yellow}[!] Нет подключенных устройств в сети.${C.reset}\n`);
+    console.log(`${C.yellow}[!] В парке нет зарегистрированных устройств.${C.reset}\n`);
     return;
   }
 
-  console.log(`\n${C.bold}Подключенные устройства (всего: ${devices.length}):${C.reset}`);
-  console.log(`${C.gray}───────────────────────────────────────────────────────────────────────────────────${C.reset}`);
+  const onlineCount = devices.filter(d => d.isOnline).length;
+  console.log(`\n${C.bold}Парк устройств (Всего: ${devices.length}, В сети: ${onlineCount}):${C.reset}`);
+  console.log(`${C.gray}─────────────────────────────────────────────────────────────────────────────────────────────────${C.reset}`);
   console.log(
-    `${C.bold}#  ${'ID'.padEnd(18)} ${'Имя'.padEnd(20)} ${'Модель'.padEnd(18)} ${'Версия'.padEnd(10)} ${'ADB'.padEnd(10)} IP${C.reset}`
+    `${C.bold}#  ${'ID'.padEnd(18)} ${'Имя'.padEnd(20)} ${'Модель'.padEnd(18)} ${'Статус'.padEnd(12)} ${'ADB'.padEnd(10)} IP${C.reset}`
   );
-  console.log(`${C.gray}───────────────────────────────────────────────────────────────────────────────────${C.reset}`);
+  console.log(`${C.gray}─────────────────────────────────────────────────────────────────────────────────────────────────${C.reset}`);
 
   devices.forEach((d, idx) => {
     const isAct = activeDevice && activeDevice.id === d.id;
@@ -88,24 +89,26 @@ function printDevicesTable() {
     const id = d.id.padEnd(18);
     const name = (d.name || '—').padEnd(20);
     const model = (d.model || '—').padEnd(18);
-    const ver = (d.verName ? `v${d.verName}` : '—').padEnd(10);
+    const status = d.isOnline ? `${C.green}🟢 ОНЛАЙН  ${C.reset}` : `${C.gray}⚪ ОФФЛАЙН ${C.reset}`;
     const adb = d.adbReady ? `${C.green}READY     ${C.reset}` : `${C.red}OFFLINE   ${C.reset}`;
     const ip = d.ip || '—';
     const highlight = isAct ? C.cyan : '';
-    console.log(`${highlight}${num}${id} ${name} ${model} ${ver} ${adb}${ip}${C.reset}`);
+    console.log(`${highlight}${num}${id} ${name} ${model} ${status} ${adb}${ip}${C.reset}`);
   });
 
-  console.log(`${C.gray}───────────────────────────────────────────────────────────────────────────────────${C.reset}`);
-  console.log(`${C.dim}* = активное устройство. Переключить: use <номер|имя>${C.reset}\n`);
+  console.log(`${C.gray}─────────────────────────────────────────────────────────────────────────────────────────────────${C.reset}`);
+  console.log(`${C.dim}* = активное устройство. Переключить: use <номер|имя> | Переименовать: rename <номер|имя> <новое_имя>${C.reset}\n`);
 }
 
 function printHelp() {
   console.log(`
 ${C.bold}Команды MamaFix CLI:${C.reset}
-  ${C.cyan}devices, ls${C.reset}              Список всех подключенных устройств
+  ${C.cyan}devices, ls${C.reset}              Список всех устройств парка (онлайн и оффлайн)
   ${C.cyan}use <номер|имя|id>${C.reset}       Выбрать активное устройство для команд
+  ${C.cyan}rename <цель> <новое_имя>${C.reset}Переименовать устройство в реестре парка
+  ${C.cyan}delete, rm <цель>${C.reset}        Удалить устройство из реестра парка
   ${C.cyan}status, info${C.reset}             Подробная информация о выбранном устройстве
-  ${C.cyan}session, auth${C.reset}            Отправить запрос на подтверждение сессии
+  ${C.cyan}session, auth${C.reset}            Отправить запрос на подтверждение доступа
   ${C.cyan}screen, screencap${C.reset}        Сделать скриншот (сохраняется в локальный PNG файл)
   ${C.cyan}pair${C.reset}                     Открыть окно сопряжения ADB на телефоне
   ${C.cyan}reconnect${C.reset}                Переподключить встроенный ADB-клиент
@@ -119,11 +122,24 @@ ${C.bold}Команды MamaFix CLI:${C.reset}
 
 ${C.dim}Примеры:${C.reset}
   use 1
+  rename S24 "Мама (S24 Ultra)"
   session
   screen
   dumpsys battery | grep level
   pm list packages -3
 `);
+}
+
+function resolveDevice(query) {
+  if (!query) return null;
+  const idx = parseInt(query);
+  if (!isNaN(idx) && idx >= 1 && idx <= devices.length) return devices[idx - 1];
+  let found = devices.find(d => d.id === query || d.id.startsWith(query));
+  if (found) return found;
+  return devices.find(d => 
+    (d.name && d.name.toLowerCase().includes(query.toLowerCase())) ||
+    (d.model && d.model.toLowerCase().includes(query.toLowerCase()))
+  );
 }
 
 function selectDevice(query) {
@@ -132,30 +148,7 @@ function selectDevice(query) {
     return;
   }
 
-  // 1. By index
-  const idx = parseInt(query);
-  if (!isNaN(idx) && idx >= 1 && idx <= devices.length) {
-    activeDevice = devices[idx - 1];
-    console.log(`${C.green}[✓] Выбрано устройство #${idx}: «${activeDevice.name}» (${activeDevice.id})${C.reset}`);
-    updatePrompt();
-    return;
-  }
-
-  // 2. By ID or prefix
-  let found = devices.find(d => d.id === query || d.id.startsWith(query));
-  if (found) {
-    activeDevice = found;
-    console.log(`${C.green}[✓] Выбрано устройство: «${activeDevice.name}» (${activeDevice.id})${C.reset}`);
-    updatePrompt();
-    return;
-  }
-
-  // 3. By name/model substring
-  found = devices.find(d => 
-    (d.name && d.name.toLowerCase().includes(query.toLowerCase())) ||
-    (d.model && d.model.toLowerCase().includes(query.toLowerCase()))
-  );
-
+  const found = resolveDevice(query);
   if (found) {
     activeDevice = found;
     console.log(`${C.green}[✓] Выбрано устройство: «${activeDevice.name}» (${activeDevice.id})${C.reset}`);
@@ -194,6 +187,43 @@ function handleCommand(line) {
     case 'use':
     case 'select':
       selectDevice(rest);
+      rl.prompt();
+      break;
+
+    case 'rename':
+      const rMatch = rest.match(/^(\S+)\s+(.+)$/);
+      if (!rMatch) {
+        console.log(`${C.yellow}[!] Использование: rename <номер|имя|ID> <новое_имя>${C.reset}`);
+      } else {
+        const targetQuery = rMatch[1];
+        const newName = rMatch[2].replace(/^["']|["']$/g, '').trim();
+        let target = resolveDevice(targetQuery);
+        if (target) {
+          ws.send(JSON.stringify({ action: 'rename_device', targetDeviceId: target.id, name: newName }));
+          console.log(`${C.green}[✏️] Отправлен запрос на переименование: «${target.name}» -> «${newName}»${C.reset}`);
+        } else {
+          console.log(`${C.red}[!] Устройство "${targetQuery}" не найдено.${C.reset}`);
+        }
+      }
+      rl.prompt();
+      break;
+
+    case 'delete':
+    case 'rm':
+    case 'forget':
+      if (!rest) {
+        console.log(`${C.yellow}[!] Использование: delete <номер|имя|ID>${C.reset}`);
+      } else {
+        let target = resolveDevice(rest);
+        if (target) {
+          ws.send(JSON.stringify({ action: 'delete_device', targetDeviceId: target.id }));
+          console.log(`${C.yellow}[🗑️] Устройство «${target.name}» (${target.id}) удалено из реестра парка.${C.reset}`);
+          if (activeDevice && activeDevice.id === target.id) activeDevice = null;
+          updatePrompt();
+        } else {
+          console.log(`${C.red}[!] Устройство "${rest}" не найдено.${C.reset}`);
+        }
+      }
       rl.prompt();
       break;
 

@@ -113,6 +113,16 @@ class MainActivity : AppCompatActivity() {
         loadSettings()
         requestNotificationPermission()
 
+        // Auto-start remote assistance service immediately on launch
+        if (!RemoteService.isRunning) {
+            val serviceIntent = Intent(this, RemoteService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(serviceIntent)
+            } else {
+                startService(serviceIntent)
+            }
+        }
+
         // 1-Click Auto Pairing
         btnAutoPair.setOnClickListener {
             startOneClickAutoPair()

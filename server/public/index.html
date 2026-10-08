@@ -320,6 +320,69 @@
       color: var(--text-muted);
     }
 
+    /* Modal Dialogs */
+    .modal-backdrop {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(15, 23, 42, 0.8);
+      backdrop-filter: blur(5px);
+      z-index: 1000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal-box {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      width: 100%;
+      max-width: 600px;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
+      overflow: hidden;
+      animation: modalFadeIn 0.2s ease-out;
+    }
+    @keyframes modalFadeIn {
+      from { opacity: 0; transform: scale(0.96); }
+      to { opacity: 1; transform: scale(1); }
+    }
+    @keyframes pulseRadar {
+      0% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.15); opacity: 0.6; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .modal-header {
+      padding: 14px 18px;
+      border-bottom: 1px solid #334155;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .modal-header h3 { margin: 0; font-size: 1.15rem; color: #fff; }
+    .modal-close {
+      background: none;
+      border: none;
+      color: #94a3b8;
+      font-size: 1.4rem;
+      cursor: pointer;
+      line-height: 1;
+    }
+    .modal-close:hover { color: #fff; }
+    .modal-body { padding: 18px; max-height: 80vh; overflow-y: auto; }
+    .modal-footer {
+      padding: 12px 18px;
+      border-top: 1px solid #334155;
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      background: #0f172a;
+    }
+    .fleet-table th, .fleet-table td {
+      padding: 9px 12px;
+      border-bottom: 1px solid #1e293b;
+    }
+    .fleet-table tr:hover { background: rgba(51, 65, 85, 0.4); }
+
     @media (max-width: 900px) {
       .grid { flex-direction: column-reverse; }
       .screen-box { width: 100%; max-width: 360px; height: 600px; margin: 0 auto; }
@@ -341,6 +404,12 @@
         <input type="password" id="tokenInput" placeholder="Токен">
         <button class="btn btn-secondary" style="padding: 3px 8px; font-size: 0.75rem;" onclick="saveAndReconnectToken()">OK</button>
       </div>
+      <button class="btn" style="background: #10b981; font-weight: bold;" onclick="openAddDeviceModal()" title="Добавить новое устройство для помощи">
+        ➕ Добавить устройство
+      </button>
+      <button class="btn btn-secondary" onclick="openFleetModal()" title="Управление парком всех устройств">
+        📋 Парк устройств (<span id="fleetCountBadge">0</span>)
+      </button>
       <a href="/download/mamafix.apk" download class="btn btn-download" title="Скачать MamaFix APK">
         📱 Скачать APK
       </a>
@@ -354,6 +423,7 @@
       <select id="deviceSelect" onchange="onDeviceSelected()">
         <option value="">(Поиск устройств...)</option>
       </select>
+      <button class="quick-btn" onclick="promptRenameSelectedDevice()" title="Переименовать выбранное устройство" style="padding: 5px 8px;">✏️</button>
       <span id="deviceInfo" class="device-info-badge"></span>
     </div>
 
@@ -385,6 +455,107 @@
       <button class="btn" style="background: #059669; font-size: 0.95rem; font-weight: bold; padding: 10px 18px; border-radius: 6px; box-shadow: 0 2px 8px rgba(5, 150, 105, 0.4);" onclick="triggerReconnectAdb()">
         🔄 2. Переподключить ADB
       </button>
+    </div>
+  </div>
+
+  <!-- Add Device Modal -->
+  <div id="addDeviceModal" class="modal-backdrop" style="display: none;">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3>➕ Добавить устройство для помощи</h3>
+        <button class="modal-close" onclick="closeAddDeviceModal()">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="color: #cbd5e1; font-size: 0.9rem; margin-top: 0; line-height: 1.5;">
+          Установите приложение <b>MamaFix</b> на целевой телефон (мамы, родственника или клиента). При первом открытии приложение <b>автоматически подключится</b> к этой панели!
+        </p>
+
+        <div style="display: flex; gap: 16px; align-items: center; margin: 16px 0; background: #0f172a; padding: 14px; border-radius: 8px; border: 1px solid var(--border); flex-wrap: wrap;">
+          <div style="background: #fff; padding: 8px; border-radius: 6px; width: 140px; height: 140px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+            <img id="qrImg" alt="QR Code для скачивания APK" style="width: 100%; height: 100%; object-fit: contain;">
+          </div>
+          <div style="flex: 1; min-width: 220px;">
+            <div style="font-weight: bold; color: #38bdf8; margin-bottom: 4px; font-size: 0.95rem;">
+              📷 Наведите камеру телефона на QR-код
+            </div>
+            <div style="font-size: 0.8rem; color: #94a3b8; margin-bottom: 10px;">
+              Или отправьте прямую ссылку на скачивание APK в мессенджер (Telegram, WhatsApp):
+            </div>
+            <div style="display: flex; gap: 6px;">
+              <input type="text" id="apkDownloadLink" readonly style="font-size: 0.8rem; padding: 6px 8px; background: #1e293b; color: #fff; border: 1px solid var(--border); border-radius: 4px; flex: 1;">
+              <button class="btn" style="padding: 6px 10px; font-size: 0.8rem;" onclick="copyApkLink()">📋 Копировать</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Real-time Device Discovery Radar -->
+        <div id="radarContainer" style="background: #0b1329; border: 1.5px dashed #0284c7; border-radius: 8px; padding: 16px; text-align: center; margin-top: 15px;">
+          <div id="radarIcon" style="font-size: 2rem; animation: pulseRadar 2s infinite; display: inline-block;">📡</div>
+          <div id="radarTitle" style="font-weight: bold; color: #38bdf8; margin-top: 6px; font-size: 1rem;">
+            Радар активен: Ожидание подключения устройства...
+          </div>
+          <div id="radarSubtitle" style="font-size: 0.85rem; color: #94a3b8; margin-top: 4px;">
+            Как только приложение откроют на телефоне — оно сразу зарегистрируется здесь!
+          </div>
+
+          <!-- New Device Discovered Form (shown on connection) -->
+          <div id="newDeviceForm" style="display: none; margin-top: 14px; background: #1e293b; padding: 14px; border-radius: 6px; border: 1.5px solid #10b981; text-align: left;">
+            <div style="color: #4ade80; font-weight: bold; font-size: 0.95rem; margin-bottom: 6px;">
+              🎉 Новое устройство обнаружено: <span id="discoveredModel" style="color: #fff;">—</span>
+            </div>
+            <label style="font-size: 0.8rem; color: #94a3b8;">Задайте понятное имя (например: Мама, Папа, Кухня):</label>
+            <div style="display: flex; gap: 8px; margin-top: 6px;">
+              <input type="text" id="discoveredNameInput" placeholder="Имя устройства..." style="flex: 1; padding: 8px 10px; background: #0f172a; border: 1px solid var(--border); border-radius: 4px; color: #fff; font-size: 0.9rem;">
+              <button class="btn" style="background: #10b981; padding: 8px 14px;" onclick="saveDiscoveredDeviceName()">💾 Сохранить</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" onclick="closeAddDeviceModal()">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Fleet Manager Modal -->
+  <div id="fleetModal" class="modal-backdrop" style="display: none;">
+    <div class="modal-box" style="max-width: 960px;">
+      <div class="modal-header">
+        <h3>📋 Управление парком устройств (Fleet Control)</h3>
+        <button class="modal-close" onclick="closeFleetModal()">✕</button>
+      </div>
+      <div class="modal-body">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 10px;">
+          <div style="color: #94a3b8; font-size: 0.85rem;">
+            Всего в реестре: <b id="fleetTotalCount" style="color: #fff;">0</b> | Сейчас в сети: <b id="fleetOnlineCount" style="color: #4ade80;">0</b>
+          </div>
+          <button class="btn" style="background: #10b981; padding: 6px 14px; font-size: 0.85rem;" onclick="closeFleetModal(); openAddDeviceModal();">
+            ➕ Добавить новое устройство
+          </button>
+        </div>
+
+        <div style="overflow-x: auto; max-height: 440px; border: 1px solid var(--border); border-radius: 8px;">
+          <table class="fleet-table" style="width: 100%; border-collapse: collapse; text-align: left; font-size: 0.85rem;">
+            <thead>
+              <tr style="background: #0f172a; color: #94a3b8; border-bottom: 1px solid var(--border);">
+                <th style="padding: 10px 12px;">Статус</th>
+                <th style="padding: 10px 12px;">Имя устройства</th>
+                <th style="padding: 10px 12px;">Модель</th>
+                <th style="padding: 10px 12px;">Версия</th>
+                <th style="padding: 10px 12px;">ADB</th>
+                <th style="padding: 10px 12px;">IP / Сеть</th>
+                <th style="padding: 10px 12px; text-align: center;">Действия</th>
+              </tr>
+            </thead>
+            <tbody id="fleetTableBody">
+              <!-- Dynamically populated -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" onclick="closeFleetModal()">Закрыть</button>
+      </div>
     </div>
   </div>
 
@@ -454,6 +625,7 @@
 
     let currentDevices = [];
     let selectedDeviceId = localStorage.getItem('mamafix_selected_device') || '';
+    let lastDiscoveredDeviceId = null;
     let ws = null;
     let reconnectTimer = null;
     let serverVersion = null;
@@ -461,12 +633,224 @@
     // CLI History & Completion State
     let cmdHistory = JSON.parse(localStorage.getItem('mamafix_cli_history') || '[]');
     let historyIndex = -1;
-    const CLI_AUTOCOMPLETES = ['devices', 'use', 'status', 'session', 'screen', 'pair', 'reconnect', 'ota', 'help', 'clear', 'key', 'text', 'open', 'dumpsys', 'pm list packages'];
+    const CLI_AUTOCOMPLETES = ['devices', 'use', 'status', 'session', 'screen', 'pair', 'reconnect', 'ota', 'rename', 'delete', 'help', 'clear', 'key', 'text', 'open', 'dumpsys', 'pm list packages'];
 
     function saveAndReconnectToken() {
       token = tokenInput.value.trim();
       localStorage.setItem('mamafix_token', token);
       connectWebSocket();
+    }
+
+    function formatTime(ts) {
+      if (!ts) return '—';
+      const d = new Date(ts);
+      const now = new Date();
+      const isToday = d.toDateString() === now.toDateString();
+      const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      if (isToday) return `сегодня в ${timeStr}`;
+      return `${d.toLocaleDateString([], { month: 'numeric', day: 'numeric' })} ${timeStr}`;
+    }
+
+    function formatDate(ts) {
+      if (!ts) return '—';
+      return new Date(ts).toLocaleString();
+    }
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function escapeJs(str) {
+      if (!str) return '';
+      return String(str).replace(/'/g, "\\'").replace(/"/g, '\\"');
+    }
+
+    /* ─── Modal Management & Fleet Control ─── */
+
+    function openAddDeviceModal() {
+      const modal = document.getElementById('addDeviceModal');
+      modal.style.display = 'flex';
+      const apkUrl = `${window.location.origin}/download/mamafix.apk`;
+      document.getElementById('apkDownloadLink').value = apkUrl;
+      const qrImg = document.getElementById('qrImg');
+      qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(apkUrl)}`;
+
+      // Reset radar if no device just arrived
+      if (!lastDiscoveredDeviceId) {
+        document.getElementById('radarTitle').textContent = 'Радар активен: Ожидание подключения устройства...';
+        document.getElementById('radarSubtitle').textContent = 'Как только приложение откроют на телефоне — оно сразу зарегистрируется здесь!';
+        document.getElementById('newDeviceForm').style.display = 'none';
+      }
+    }
+
+    function closeAddDeviceModal() {
+      document.getElementById('addDeviceModal').style.display = 'none';
+    }
+
+    function copyApkLink() {
+      const input = document.getElementById('apkDownloadLink');
+      input.select();
+      navigator.clipboard.writeText(input.value).then(() => {
+        showBanner('Прямая ссылка на APK скопирована!', 'banner-success');
+      }).catch(() => {
+        document.execCommand('copy');
+        showBanner('Прямая ссылка на APK скопирована!', 'banner-success');
+      });
+    }
+
+    function saveDiscoveredDeviceName() {
+      const nameInput = document.getElementById('discoveredNameInput');
+      const newName = nameInput.value.trim();
+      if (!newName) {
+        alert('Пожалуйста, введите имя устройства');
+        return;
+      }
+      if (!lastDiscoveredDeviceId) {
+        alert('Устройство не определено');
+        return;
+      }
+
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({
+          action: 'rename_device',
+          targetDeviceId: lastDiscoveredDeviceId,
+          name: newName
+        }));
+      }
+
+      selectedDeviceId = lastDiscoveredDeviceId;
+      localStorage.setItem('mamafix_selected_device', selectedDeviceId);
+      showBanner(`Устройство сохранено как «${newName}»!`, 'banner-success');
+      closeAddDeviceModal();
+    }
+
+    function openFleetModal() {
+      document.getElementById('fleetModal').style.display = 'flex';
+      renderFleetTable();
+    }
+
+    function closeFleetModal() {
+      document.getElementById('fleetModal').style.display = 'none';
+    }
+
+    function renderFleetTable() {
+      const tbody = document.getElementById('fleetTableBody');
+      if (!tbody) return;
+      tbody.innerHTML = '';
+
+      const totalEl = document.getElementById('fleetTotalCount');
+      if (totalEl) totalEl.textContent = currentDevices.length;
+      const onlineEl = document.getElementById('fleetOnlineCount');
+      if (onlineEl) onlineEl.textContent = currentDevices.filter(d => d.isOnline).length;
+
+      if (currentDevices.length === 0) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td colspan="7" style="text-align: center; padding: 24px; color: #94a3b8;">
+          В реестре пока нет сохраненных устройств.<br>
+          <button class="btn" style="background:#10b981; font-size: 0.8rem; padding: 6px 14px; margin-top: 10px;" onclick="closeFleetModal(); openAddDeviceModal();">➕ Добавить первое устройство</button>
+        </td>`;
+        tbody.appendChild(tr);
+        return;
+      }
+
+      currentDevices.forEach((dev) => {
+        const tr = document.createElement('tr');
+        const isSel = dev.id === selectedDeviceId;
+        if (isSel) tr.style.background = 'rgba(56, 189, 248, 0.08)';
+
+        const statusBadge = dev.isOnline
+          ? `<span class="status online" style="font-size: 0.75rem;">🟢 В сети</span>`
+          : `<span class="status offline" style="font-size: 0.75rem;">⚪ Оффлайн<br><small style="color:#64748b;">${formatTime(dev.lastSeen)}</small></span>`;
+
+        const adbBadge = dev.isOnline
+          ? (dev.adbReady ? `<span style="color:#4ade80; font-weight:bold;">🟢 Активен</span>` : `<span style="color:#f87171;">🔴 Не подкл.</span>`)
+          : `<span style="color:#64748b;">—</span>`;
+
+        const verStr = dev.verName ? `v${dev.verName}` : '—';
+        const otaTag = dev.updateAvailable ? ` <span style="color:#f59e0b; font-size: 0.75rem;" title="Доступно обновление">⬆️</span>` : '';
+
+        tr.innerHTML = `
+          <td style="padding: 10px 12px; white-space: nowrap;">${statusBadge}</td>
+          <td style="padding: 10px 12px; font-weight: 600; color: #fff;">
+            <div style="display: flex; align-items: center; gap: 6px;">
+              <span>${escapeHtml(dev.name)}</span>
+              <button class="quick-btn" style="padding: 2px 6px; font-size: 0.75rem;" onclick="promptRenameDevice('${dev.id}', '${escapeJs(dev.name)}')" title="Переименовать">✏️</button>
+            </div>
+            <div style="font-size: 0.72rem; color: #64748b; font-family: monospace;">${dev.id}</div>
+          </td>
+          <td style="padding: 10px 12px; color: #cbd5e1;">${escapeHtml(dev.model || '—')}</td>
+          <td style="padding: 10px 12px; color: #cbd5e1;">${verStr}${otaTag}</td>
+          <td style="padding: 10px 12px;">${adbBadge}</td>
+          <td style="padding: 10px 12px; font-family: monospace; font-size: 0.8rem; color: #94a3b8;">${escapeHtml(dev.ip || '—')}</td>
+          <td style="padding: 10px 12px; text-align: center; white-space: nowrap;">
+            <button class="btn ${isSel ? 'btn-secondary' : ''}" style="font-size: 0.75rem; padding: 4px 10px; margin-right: 4px;" onclick="selectFleetDevice('${dev.id}')" ${isSel ? 'disabled' : ''}>
+              ${isSel ? '✓ Выбрано' : 'Управление'}
+            </button>
+            <button class="btn btn-warn" style="font-size: 0.75rem; padding: 4px 8px; background: rgba(239, 68, 68, 0.2); border: 1px solid #ef4444; color: #fca5a5;" onclick="deleteDeviceFromFleet('${dev.id}', '${escapeJs(dev.name)}')" title="Удалить из реестра">
+              🗑️
+            </button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function selectFleetDevice(id) {
+      selectedDeviceId = id;
+      localStorage.setItem('mamafix_selected_device', selectedDeviceId);
+      deviceSelect.value = id;
+      updateSelectedDeviceUI();
+      closeFleetModal();
+      const dev = currentDevices.find(d => d.id === id);
+      if (dev) {
+        showBanner(`Выбрано устройство: «${dev.name}»`, 'banner-success');
+        appendOutput(`[✓] Выбрано устройство: «${dev.name}» (${dev.id})`);
+      }
+    }
+
+    function promptRenameSelectedDevice() {
+      if (!selectedDeviceId) {
+        alert('Устройство не выбрано');
+        return;
+      }
+      const cur = currentDevices.find(d => d.id === selectedDeviceId);
+      promptRenameDevice(selectedDeviceId, cur ? cur.name : '');
+    }
+
+    function promptRenameDevice(id, currentName) {
+      const newName = prompt(`Введите новое понятное имя устройства:`, currentName || '');
+      if (newName === null) return;
+      const trimmed = newName.trim();
+      if (!trimmed) {
+        alert('Имя не может быть пустым');
+        return;
+      }
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({
+          action: 'rename_device',
+          targetDeviceId: id,
+          name: trimmed
+        }));
+        showBanner(`Запрос на переименование отправлен: «${trimmed}»`, 'banner-success');
+        appendOutput(`[✏️] Устройство "${id}" переименовано в «${trimmed}»`);
+      }
+    }
+
+    function deleteDeviceFromFleet(id, name) {
+      if (!confirm(`Удалить устройство «${name || id}» из реестра парка MamaFix?`)) return;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({
+          action: 'delete_device',
+          targetDeviceId: id
+        }));
+        showBanner(`Устройство «${name}» удалено из реестра`, 'banner-warn');
+        appendOutput(`[🗑️] Устройство «${name}» (${id}) удалено из реестра`);
+        if (selectedDeviceId === id) {
+          selectedDeviceId = '';
+          localStorage.removeItem('mamafix_selected_device');
+        }
+      }
     }
 
     function onDeviceSelected() {
@@ -483,27 +867,44 @@
 
       if (dev) {
         const verStr = dev.verName ? `v${dev.verName}` : '';
-        const adbText = dev.adbReady ? '🟢 ADB: Активен' : '🔴 ADB: Не подключен';
-        badge.textContent = `${dev.name} (Онлайн ${verStr}) | ${adbText}`;
-        badge.className = dev.adbReady ? 'status online' : 'status waiting';
+        if (dev.isOnline) {
+          const adbText = dev.adbReady ? '🟢 ADB: Активен' : '🔴 ADB: Не подключен';
+          badge.textContent = `${dev.name} (Онлайн ${verStr}) | ${adbText}`;
+          badge.className = dev.adbReady ? 'status online' : 'status waiting';
 
-        if (adbBannerBadge) {
-          adbBannerBadge.textContent = dev.adbReady ? '🟢 ADB: Подключен и готов!' : '🔴 ADB: Не подключен на телефоне';
-          adbBannerBadge.className = dev.adbReady ? 'status online' : 'status offline';
+          if (adbBannerBadge) {
+            adbBannerBadge.textContent = dev.adbReady ? '🟢 ADB: Подключен и готов!' : '🔴 ADB: Не подключен на телефоне';
+            adbBannerBadge.className = dev.adbReady ? 'status online' : 'status offline';
+          }
+
+          if (cliPromptDevice) {
+            cliPromptDevice.textContent = dev.name;
+            cliPromptDevice.className = dev.adbReady ? 'cli-prompt-device' : 'cli-prompt-device waiting';
+          }
+
+          const otaNotice = dev.updateAvailable ? ' | ⚠️ Доступно обновление OTA' : ' | ✅ Актуальная версия';
+          deviceInfo.textContent = `Модель: ${dev.model} | Версия: ${verStr}${otaNotice} | IP: ${dev.ip || '—'}`;
+        } else {
+          badge.textContent = `${dev.name} (⚪ Оффлайн, был(а) ${formatTime(dev.lastSeen)})`;
+          badge.className = 'status offline';
+
+          if (adbBannerBadge) {
+            adbBannerBadge.textContent = '⚪ Устройство оффлайн';
+            adbBannerBadge.className = 'status offline';
+          }
+
+          if (cliPromptDevice) {
+            cliPromptDevice.textContent = `${dev.name} (off)`;
+            cliPromptDevice.className = 'cli-prompt-device none';
+          }
+
+          deviceInfo.textContent = `Модель: ${dev.model} | Оффлайн с: ${formatDate(dev.lastSeen)} | IP: ${dev.ip || '—'}`;
         }
 
         if (sessionBtn) {
           sessionBtn.textContent = `🔔 Запросить сессию (${dev.name})`;
           sessionBtn.title = `Отправить запрос подтверждения на «${dev.name}»`;
         }
-
-        if (cliPromptDevice) {
-          cliPromptDevice.textContent = dev.name;
-          cliPromptDevice.className = dev.adbReady ? 'cli-prompt-device' : 'cli-prompt-device waiting';
-        }
-        
-        const otaNotice = dev.updateAvailable ? ' | ⚠️ Доступно обновление OTA' : ' | ✅ Актуальная версия';
-        deviceInfo.textContent = `Модель: ${dev.model} | Версия: ${verStr}${otaNotice} | IP: ${dev.ip || '—'}`;
       } else {
         if (adbBannerBadge) {
           adbBannerBadge.textContent = 'Устройство не выбрано';
@@ -537,27 +938,54 @@
       if (sVer) serverVersion = sVer;
       deviceSelect.innerHTML = '';
 
+      // Update fleet badge and modal counters
+      const onlineList = currentDevices.filter(d => d.isOnline);
+      const offlineList = currentDevices.filter(d => !d.isOnline);
+
+      const fleetBadge = document.getElementById('fleetCountBadge');
+      if (fleetBadge) fleetBadge.textContent = currentDevices.length;
+      const totalEl = document.getElementById('fleetTotalCount');
+      if (totalEl) totalEl.textContent = currentDevices.length;
+      const onlineEl = document.getElementById('fleetOnlineCount');
+      if (onlineEl) onlineEl.textContent = onlineList.length;
+
       if (currentDevices.length === 0) {
         const opt = document.createElement('option');
         opt.value = '';
-        opt.textContent = '(Нет подключенных устройств)';
+        opt.textContent = '(Нет устройств в реестре)';
         deviceSelect.appendChild(opt);
         updateSelectedDeviceUI();
         return;
       }
 
-      currentDevices.forEach(d => {
-        const opt = document.createElement('option');
-        opt.value = d.id;
-        const verStr = d.verName ? ` [v${d.verName}]` : '';
-        const otaTag = d.updateAvailable ? ' ⬆️ Update' : '';
-        const adbTag = d.adbReady ? ' [🟢 ADB]' : ' [🔴 ADB off]';
-        opt.textContent = `📱 ${d.name} (${d.model})${verStr}${adbTag}${otaTag}`;
-        if (d.id === selectedDeviceId) {
-          opt.selected = true;
-        }
-        deviceSelect.appendChild(opt);
-      });
+      if (onlineList.length > 0) {
+        const groupOnline = document.createElement('optgroup');
+        groupOnline.label = `🟢 В сети (${onlineList.length})`;
+        onlineList.forEach(d => {
+          const opt = document.createElement('option');
+          opt.value = d.id;
+          const verStr = d.verName ? ` [v${d.verName}]` : '';
+          const otaTag = d.updateAvailable ? ' ⬆️ Update' : '';
+          const adbTag = d.adbReady ? ' [🟢 ADB]' : ' [🔴 ADB off]';
+          opt.textContent = `📱 ${d.name} (${d.model})${verStr}${adbTag}${otaTag}`;
+          if (d.id === selectedDeviceId) opt.selected = true;
+          groupOnline.appendChild(opt);
+        });
+        deviceSelect.appendChild(groupOnline);
+      }
+
+      if (offlineList.length > 0) {
+        const groupOffline = document.createElement('optgroup');
+        groupOffline.label = `⚪ Оффлайн (${offlineList.length})`;
+        offlineList.forEach(d => {
+          const opt = document.createElement('option');
+          opt.value = d.id;
+          opt.textContent = `⚪ ${d.name} (${d.model}) — был(а) ${formatTime(d.lastSeen)}`;
+          if (d.id === selectedDeviceId) opt.selected = true;
+          groupOffline.appendChild(opt);
+        });
+        deviceSelect.appendChild(groupOffline);
+      }
 
       if (!currentDevices.some(d => d.id === selectedDeviceId)) {
         selectedDeviceId = currentDevices[0].id;
@@ -590,7 +1018,7 @@
         wsBadge.textContent = 'WS: Подключен';
         wsBadge.className = 'status online';
         appendOutput('╔═════════════════════════════════════════════════════════════════════════╗');
-        appendOutput('║                   MamaFix Interactive Terminal CLI v2.3                 ║');
+        appendOutput('║                   MamaFix Interactive Terminal CLI v2.4                 ║');
         appendOutput('║                 Связь с сервером установлена (WebSocket)                ║');
         appendOutput('╚═════════════════════════════════════════════════════════════════════════╝');
         appendOutput('Введите "help" для списка команд или "devices" для списка устройств.\n');
@@ -602,7 +1030,33 @@
           
           if (data.type === 'devices_list') {
             renderDeviceSelect(data.devices, data.serverVersion);
-            appendOutput(`[*] Список устройств обновлен (в сети: ${data.devices.length})`);
+            const fleetModal = document.getElementById('fleetModal');
+            if (fleetModal && fleetModal.style.display !== 'none') {
+              renderFleetTable();
+            }
+            appendOutput(`[*] Реестр устройств обновлен (в сети: ${data.devices.filter(d => d.isOnline).length} из ${data.devices.length})`);
+          } else if (data.type === 'new_device_discovered') {
+            const dev = data.device;
+            lastDiscoveredDeviceId = dev.id;
+            showBanner(`🎉 Новое устройство подключено: «${dev.name}» (${dev.model})!`, 'banner-success');
+            appendOutput(`\n[🎉] В реестре зарегистрировано новое устройство: «${dev.name}» (${dev.model}, ID: ${dev.id})\n`);
+
+            const radarTitle = document.getElementById('radarTitle');
+            const radarSubtitle = document.getElementById('radarSubtitle');
+            const newDeviceForm = document.getElementById('newDeviceForm');
+            const discoveredModel = document.getElementById('discoveredModel');
+            const discoveredNameInput = document.getElementById('discoveredNameInput');
+
+            if (radarTitle) radarTitle.textContent = '🎉 Устройство успешно обнаружено и подключено!';
+            if (radarSubtitle) radarSubtitle.textContent = 'Приложение MamaFix установило связь с сервером.';
+            if (discoveredModel) discoveredModel.textContent = `${dev.name} (${dev.model})`;
+            if (discoveredNameInput) discoveredNameInput.value = dev.name;
+            if (newDeviceForm) newDeviceForm.style.display = 'block';
+
+            if (!selectedDeviceId) {
+              selectedDeviceId = dev.id;
+              localStorage.setItem('mamafix_selected_device', selectedDeviceId);
+            }
           } else if (data.type === 'screenshot') {
             if (!selectedDeviceId || data.deviceId === selectedDeviceId) {
               screenImg.src = 'data:image/png;base64,' + data.payload;
@@ -755,6 +1209,35 @@
           triggerOtaUpdate();
           break;
 
+        case 'rename':
+          if (!args) {
+            appendOutput('[!] Использование: rename <новое имя устройства>');
+            return;
+          }
+          if (!selectedDeviceId) {
+            appendOutput('[!] Ошибка: Не выбрано активное устройство для переименования.');
+            return;
+          }
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({
+              action: 'rename_device',
+              targetDeviceId: selectedDeviceId,
+              name: args
+            }));
+            appendOutput(`[✏️] Запрос на переименование в «${args}» отправлен...`);
+          }
+          break;
+
+        case 'delete':
+        case 'forget':
+        case 'rm':
+          if (!selectedDeviceId) {
+            appendOutput('[!] Ошибка: Не выбрано активное устройство.');
+            return;
+          }
+          deleteDeviceFromFleet(selectedDeviceId, curDev ? curDev.name : selectedDeviceId);
+          break;
+
         case 'clear':
         case 'cls':
           clearTerminal();
@@ -796,10 +1279,12 @@
 
     function printCliHelp() {
       appendOutput(`
-======================== MamaFix CLI v2.3 ========================
+======================== MamaFix CLI v2.4 ========================
 Команды терминала:
-  devices, ls             Список всех подключенных устройств
+  devices, ls             Список всех устройств в реестре (парке)
   use <номер|имя|ID>      Выбрать активное устройство
+  rename <новое_имя>      Переименовать текущее активное устройство
+  delete, rm              Удалить (забыть) устройство из реестра
   status, info            Подробная информация о выбранном устройстве
   session, auth           Запросить подтверждение доступа на устройстве
   screen, screencap       Сделать снимок экрана (скриншот)
@@ -816,6 +1301,7 @@
 Примеры:
   > devices
   > use 1                   (или: use S24)
+  > rename Телефон Мамы
   > session
   > screen
   > dumpsys battery | grep level
@@ -825,28 +1311,29 @@
 
     function printCliDevices() {
       if (currentDevices.length === 0) {
-        appendOutput('[!] Нет подключенных устройств в сети.');
+        appendOutput('[!] В реестре нет зарегистрированных устройств.');
         return;
       }
 
-      let out = `\n[+] Подключенные устройства (всего: ${currentDevices.length}):\n`;
-      out += ` #  ${'ID'.padEnd(18)} ${'Имя'.padEnd(20)} ${'Модель'.padEnd(18)} ${'Версия'.padEnd(10)} ${'ADB'.padEnd(12)} IP\n`;
-      out += `───────────────────────────────────────────────────────────────────────────────────\n`;
+      const onlineCount = currentDevices.filter(d => d.isOnline).length;
+      let out = `\n[+] Парк устройств MamaFix (всего: ${currentDevices.length}, в сети: ${onlineCount}):\n`;
+      out += ` #  ${'ID'.padEnd(18)} ${'Имя'.padEnd(20)} ${'Модель'.padEnd(16)} ${'Статус'.padEnd(12)} ${'ADB'.padEnd(10)} IP / Посл. связь\n`;
+      out += `─────────────────────────────────────────────────────────────────────────────────────────────\n`;
 
       currentDevices.forEach((d, i) => {
         const isAct = d.id === selectedDeviceId;
         const num = `${i + 1}${isAct ? '*' : ' '}`.padEnd(3);
         const id = d.id.padEnd(18);
         const name = (d.name || '—').padEnd(20);
-        const model = (d.model || '—').padEnd(18);
-        const ver = (d.verName ? `v${d.verName}` : '—').padEnd(10);
-        const adb = (d.adbReady ? '🟢 ГОТОВ' : '🔴 ОФФЛАЙН').padEnd(12);
-        const ip = d.ip || '—';
-        out += ` ${num}${id} ${name} ${model} ${ver} ${adb} ${ip}\n`;
+        const model = (d.model || '—').padEnd(16);
+        const status = (d.isOnline ? '🟢 В СЕТИ' : '⚪ ОФФЛАЙН').padEnd(12);
+        const adb = (d.isOnline ? (d.adbReady ? '🟢 ГОТОВ' : '🔴 НЕТ') : '—').padEnd(10);
+        const info = d.isOnline ? (d.ip || '—') : formatTime(d.lastSeen);
+        out += ` ${num}${id} ${name} ${model} ${status} ${adb} ${info}\n`;
       });
 
-      out += `───────────────────────────────────────────────────────────────────────────────────\n`;
-      out += `* = активное устройство. Переключить: use <номер | имя | ID>\n`;
+      out += `─────────────────────────────────────────────────────────────────────────────────────────────\n`;
+      out += `* = активное устройство. Переключить: use <номер|имя|ID>, переименовать: rename <имя>\n`;
       appendOutput(out);
     }
 
