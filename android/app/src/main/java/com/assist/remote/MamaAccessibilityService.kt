@@ -36,6 +36,15 @@ class MamaAccessibilityService : AccessibilityService() {
         instance = this
         Log.i(TAG, "MamaAccessibilityService connected and ready!")
         onServiceStateChanged?.invoke(true)
+
+        if (!RemoteService.isRunning) {
+            val serviceIntent = android.content.Intent(this, RemoteService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(serviceIntent)
+            } else {
+                startService(serviceIntent)
+            }
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {

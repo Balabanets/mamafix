@@ -7,10 +7,15 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import android.util.Base64
 import android.util.Log
@@ -41,6 +46,9 @@ class RemoteService : Service() {
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .build()
 
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+
     companion object {
         const val TAG = "RemoteService"
         const val PREFS_NAME = "mamafix_prefs"
@@ -48,10 +56,11 @@ class RemoteService : Service() {
         const val KEY_TOKEN = "auth_token"
         const val KEY_DEVICE_ID = "device_id"
         const val KEY_DEVICE_NAME = "device_name"
+        const val KEY_UNATTENDED_ACCESS = "unattended_access"
         const val DEFAULT_SERVER_URL = "wss://mamafix.balabanets.uk"
         const val DEFAULT_TOKEN = "REDACTED_OLD_TOKEN"
 
-        var isSessionApproved = false
+        var isSessionApproved = true
         var instance: RemoteService? = null
         var isRunning = false
 
@@ -83,6 +92,13 @@ class RemoteService : Service() {
         instance = this
         isRunning = true
         isDestroyed = false
+
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        isSessionApproved = prefs.getBoolean(KEY_UNATTENDED_ACCESS, true)
+
+        acquireWakeLock()
+        registerNetworkMonitor()
+
         AdbManager.init(this)
         startForegroundNotification()
         connectWebSocket()
@@ -119,6 +135,13 @@ class RemoteService : Service() {
                 }
             }
         }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!isRunning || webSocket == null) {
+            connectWebSocket()
+        }
+        return START_STICKY
     }
 
     private fun startForegroundNotification() {
@@ -471,13 +494,16 @@ class RemoteService : Service() {
 
     fun reportPromptStatus(approved: Boolean) {
         isSessionApproved = approved
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_UNATTENDED_ACCESS, approved).apply()
+
         val res = JSONObject().apply {
             put("type", "session_status")
             put("deviceId", getDeviceId(this@RemoteService))
             put("approved", approved)
         }
         webSocket?.send(res.toString())
-        Log.i(TAG, "Session status reported: $approved")
+        Log.i(TAG, "Session status reported and saved: $approved")
     }
 
     private fun executeShellCmd(cmd: String) {
@@ -569,10 +595,63 @@ class RemoteService : Service() {
         }
     }
 
+    private fun registerNetworkMonitor() {
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            networkCallback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    Log.i(TAG, "Network became available! Checking WebSocket...")
+                    mainHandler.post {
+                        if (webSocket == null || !isRunning) {
+                            connectWebSocket()
+                        }
+                    }
+                }
+            }
+            cm.registerNetworkCallback(request, networkCallback!!)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to register network monitor: ${e.message}")
+        }
+    }
+
+    private fun unregisterNetworkMonitor() {
+        try {
+            if (networkCallback != null) {
+                val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                cm?.unregisterNetworkCallback(networkCallback!!)
+                networkCallback = null
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun acquireWakeLock() {
+        try {
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+            wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MamaFix:KeepAlive")
+            wakeLock?.acquire(30 * 60 * 1000L) // 30 minutes safe guard
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not acquire wake lock: ${e.message}")
+        }
+    }
+
+    private fun releaseWakeLock() {
+        try {
+            if (wakeLock?.isHeld == true) {
+                wakeLock?.release()
+                wakeLock = null
+            }
+        } catch (_: Exception) {}
+    }
+
     override fun onDestroy() {
         isDestroyed = true
         isRunning = false
         instance = null
+        unregisterNetworkMonitor()
+        releaseWakeLock()
         serviceScope.cancel()
         try {
             webSocket?.close(1000, "Service destroyed")

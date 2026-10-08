@@ -13,8 +13,8 @@ const AUTH_TOKEN = process.env.AUTH_TOKEN || "REDACTED_OLD_TOKEN";
 const FLEET_FILE = path.join(__dirname, 'devices.json');
 
 const CURRENT_VERSION = {
-  versionCode: 7,
-  versionName: "2.5",
+  versionCode: 8,
+  versionName: "2.6",
   apkUrl: "https://mamafix.balabanets.uk/download/mamafix.apk",
   desktopUrl: "https://mamafix.balabanets.uk/download/MamaFixDesktop.exe",
   updatedAt: Date.now()
