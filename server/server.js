@@ -21,6 +21,16 @@ const app = express();
 const server = createServer(app);
 const wss = new WebSocketServer({ server });
 
+// Disable caching for index.html to guarantee instant updates in browser
+app.use((req, res, next) => {
+  if (req.path === '/' || req.path === '/index.html') {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
+  }
+  next();
+});
+
 app.use(express.static(path.join(__dirname, 'public')));
 
 // Set of connected admin sockets
@@ -191,14 +201,34 @@ wss.on('connection', (ws, req) => {
     ws.on('message', (msg) => {
       try {
         const data = JSON.parse(msg.toString());
-        const targetDeviceId = data.targetDeviceId;
 
-        if (targetDeviceId && connectedDevices.has(targetDeviceId)) {
-          const target = connectedDevices.get(targetDeviceId);
+        if (data.action === 'get_devices') {
+          ws.send(JSON.stringify(getDevicesListPayload()));
+          return;
+        }
+
+        const targetDeviceId = data.targetDeviceId;
+        let target = null;
+
+        if (targetDeviceId) {
+          if (connectedDevices.has(targetDeviceId)) {
+            target = connectedDevices.get(targetDeviceId);
+          } else {
+            for (const dev of connectedDevices.values()) {
+              if (dev.name.toLowerCase() === targetDeviceId.toLowerCase() || dev.id.startsWith(targetDeviceId)) {
+                target = dev;
+                data.targetDeviceId = dev.id;
+                break;
+              }
+            }
+          }
+        }
+
+        if (target) {
           if (target.ws.readyState === WebSocket.OPEN) {
             target.ws.send(JSON.stringify(data));
           } else {
-            ws.send(JSON.stringify({ type: 'error', message: `Устройство "${target.name}" недоступно`, deviceId: targetDeviceId }));
+            ws.send(JSON.stringify({ type: 'error', message: `Устройство "${target.name}" недоступно`, deviceId: target.id }));
           }
         } else if (!targetDeviceId && connectedDevices.size === 1) {
           const onlyDevice = connectedDevices.values().next().value;

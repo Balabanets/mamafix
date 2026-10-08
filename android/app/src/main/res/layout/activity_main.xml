@@ -76,7 +76,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:background="#0F172A"
-                android:hint="например: Мама (S24 Ultra)"
+                android:hint="например: Samsung S24 Ultra"
                 android:inputType="text"
                 android:padding="10dp"
                 android:textColor="#FFFFFF"

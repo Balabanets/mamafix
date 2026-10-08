@@ -227,25 +227,57 @@
       resize: vertical;
     }
 
-    .cmd-bar {
+    .cli-bar {
       display: flex;
-      gap: 10px;
+      align-items: center;
+      background: #090d16;
+      border: 1.5px solid #334155;
+      border-radius: 8px;
+      padding: 4px 8px 4px 12px;
       margin-top: 10px;
+      gap: 8px;
+      transition: border-color 0.2s, box-shadow 0.2s;
     }
-
-    input[type="text"] {
-      flex: 1;
-      padding: 10px 14px;
-      background: #1e293b;
-      border: 1px solid var(--border);
-      color: #fff;
-      border-radius: 6px;
-      font-family: monospace;
-      font-size: 0.95rem;
-    }
-    input[type="text"]:focus {
-      outline: none;
+    .cli-bar:focus-within {
       border-color: var(--primary);
+      box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.25);
+    }
+    .cli-prompt-indicator {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      font-family: "Cascadia Code", "Fira Code", Consolas, monospace;
+      font-size: 0.88rem;
+      font-weight: 700;
+      white-space: nowrap;
+      user-select: none;
+    }
+    .cli-prompt-host { color: #38bdf8; }
+    .cli-prompt-sep { color: #64748b; }
+    .cli-prompt-device { 
+      color: #4ade80; 
+      max-width: 170px; 
+      overflow: hidden; 
+      text-overflow: ellipsis; 
+      white-space: nowrap; 
+    }
+    .cli-prompt-device.waiting { color: #f59e0b; }
+    .cli-prompt-device.none { color: #ef4444; }
+    .cli-prompt-symbol { color: #cbd5e1; }
+    .cli-input {
+      flex: 1;
+      background: transparent !important;
+      border: none !important;
+      color: #f8fafc !important;
+      font-family: "Cascadia Code", "Fira Code", Consolas, monospace !important;
+      font-size: 0.95rem !important;
+      padding: 8px 4px !important;
+      outline: none !important;
+      box-shadow: none !important;
+    }
+    .cli-input::placeholder {
+      color: #64748b;
+      font-size: 0.85rem;
     }
 
     .screen-container {
@@ -330,8 +362,29 @@
       <button class="btn btn-secondary" onclick="triggerAutoPair()" title="Запустить окно сопряжения на телефоне">⚡ Запустить сопряжение</button>
       <button class="btn btn-secondary" onclick="triggerReconnectAdb()" title="Переподключить ADB на телефоне">🔄 Переподключить ADB</button>
       <button class="btn btn-ota" onclick="triggerOtaUpdate()" title="Обновить приложение на телефоне по воздуху">⬆️ Обновить OTA</button>
-      <button class="btn btn-warn" onclick="requestSession()">🔔 Запросить сессию</button>
+      <button id="sessionBtn" class="btn btn-warn" onclick="requestSession()">🔔 Запросить сессию</button>
       <button class="btn" onclick="takeScreenshot()">📸 Скриншот</button>
+    </div>
+  </div>
+
+  <!-- High Visibility ADB Control Bar -->
+  <div style="background: #1e293b; border: 2px solid #38bdf8; border-radius: 8px; padding: 14px 18px; margin-bottom: 20px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; box-shadow: 0 4px 12px rgba(56, 189, 248, 0.15);">
+    <div>
+      <div style="font-weight: bold; color: #38bdf8; font-size: 1.05rem; display: flex; align-items: center; gap: 8px;">
+        <span>📱 Управление ADB на телефоне:</span>
+        <span id="adbBannerBadge" class="status waiting" style="font-size: 0.8rem; padding: 4px 8px;">Ожидание...</span>
+      </div>
+      <div style="color: #94a3b8; font-size: 0.8rem; margin-top: 4px;">
+        Нажмите синюю кнопку, чтобы открыть сопряжение на телефоне. Когда код введен — нажмите зеленую кнопку.
+      </div>
+    </div>
+    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+      <button class="btn" style="background: #0284c7; font-size: 0.95rem; font-weight: bold; padding: 10px 18px; border-radius: 6px; box-shadow: 0 2px 8px rgba(2, 132, 199, 0.4);" onclick="triggerAutoPair()">
+        ⚡ 1. Запустить сопряжение на телефоне
+      </button>
+      <button class="btn" style="background: #059669; font-size: 0.95rem; font-weight: bold; padding: 10px 18px; border-radius: 6px; box-shadow: 0 2px 8px rgba(5, 150, 105, 0.4);" onclick="triggerReconnectAdb()">
+        🔄 2. Переподключить ADB
+      </button>
     </div>
   </div>
 
@@ -340,21 +393,32 @@
   <div class="grid">
     <div class="terminal-box">
       <div class="quick-actions">
-        <span style="font-size: 0.8rem; color: #94a3b8; align-self: center;">Быстрые действия:</span>
-        <button class="quick-btn" onclick="quickCmd('input keyevent 4')">◀ Назад</button>
-        <button class="quick-btn" onclick="quickCmd('input keyevent 3')">⬤ Домой</button>
-        <button class="quick-btn" onclick="quickCmd('input keyevent 187')">▢ Недавние</button>
-        <button class="quick-btn" onclick="quickCmd('dumpsys battery | grep -E &quot;level|status|powered&quot;')">🔋 Батарея</button>
-        <button class="quick-btn" onclick="quickCmd('dumpsys window | grep -E &quot;mCurrentFocus|mFocusedApp&quot;')">🪟 Активное окно</button>
-        <button class="quick-btn" onclick="quickCmd('pm list packages -3')">📦 Сторонние приложения</button>
-        <button class="quick-btn" onclick="clearTerminal()">Очистить терминал</button>
+        <span style="font-size: 0.8rem; color: #94a3b8; align-self: center;">CLI Команды:</span>
+        <button class="quick-btn" onclick="executeCliCommand('devices')" title="Список устройств в CLI">📋 devices</button>
+        <button class="quick-btn" onclick="executeCliCommand('status')" title="Статус текущего устройства">ℹ️ status</button>
+        <button class="quick-btn" onclick="executeCliCommand('session')" title="Запрос подтверждения сессии">🔔 session</button>
+        <button class="quick-btn" onclick="executeCliCommand('screen')" title="Снимок экрана">📸 screen</button>
+        <button class="quick-btn" onclick="executeCliCommand('key back')">◀ Назад</button>
+        <button class="quick-btn" onclick="executeCliCommand('key home')">⬤ Домой</button>
+        <button class="quick-btn" onclick="executeCliCommand('key recents')">▢ Недавние</button>
+        <button class="quick-btn" onclick="executeCliCommand('dumpsys battery | grep -E &quot;level|status|powered&quot;')">🔋 Батарея</button>
+        <button class="quick-btn" onclick="executeCliCommand('dumpsys window | grep -E &quot;mCurrentFocus|mFocusedApp&quot;')">🪟 Окно</button>
+        <button class="quick-btn" onclick="executeCliCommand('pm list packages -3')">📦 Приложения</button>
+        <button class="quick-btn" onclick="executeCliCommand('help')">❓ help</button>
+        <button class="quick-btn" onclick="clearTerminal()">Очистить</button>
       </div>
 
-      <textarea id="output" readonly placeholder="Вывод консоли появится здесь..."></textarea>
+      <textarea id="output" readonly placeholder="Терминал MamaFix CLI готов к работе..."></textarea>
       
-      <div class="cmd-bar">
-        <input type="text" id="cmdInput" placeholder="Команда ADB Shell (например: pm list packages)" onkeydown="if(event.key==='Enter') sendCmd()">
-        <button class="btn" onclick="sendCmd()">Отправить</button>
+      <div class="cli-bar">
+        <div class="cli-prompt-indicator" id="cliPromptIndicator">
+          <span class="cli-prompt-host">mamafix</span>
+          <span class="cli-prompt-sep">:</span>
+          <span class="cli-prompt-device none" id="cliPromptDevice">(no-device)</span>
+          <span class="cli-prompt-symbol">$</span>
+        </div>
+        <input type="text" id="cmdInput" class="cli-input" placeholder="Команда CLI (help, devices, use, session, screen, или adb shell)..." autocomplete="off" spellcheck="false">
+        <button class="btn" style="padding: 6px 14px;" onclick="handleCliInput()">Выполнить</button>
       </div>
     </div>
 
@@ -394,6 +458,11 @@
     let reconnectTimer = null;
     let serverVersion = null;
 
+    // CLI History & Completion State
+    let cmdHistory = JSON.parse(localStorage.getItem('mamafix_cli_history') || '[]');
+    let historyIndex = -1;
+    const CLI_AUTOCOMPLETES = ['devices', 'use', 'status', 'session', 'screen', 'pair', 'reconnect', 'ota', 'help', 'clear', 'key', 'text', 'open', 'dumpsys', 'pm list packages'];
+
     function saveAndReconnectToken() {
       token = tokenInput.value.trim();
       localStorage.setItem('mamafix_token', token);
@@ -408,15 +477,49 @@
 
     function updateSelectedDeviceUI() {
       const dev = currentDevices.find(d => d.id === selectedDeviceId);
+      const adbBannerBadge = document.getElementById('adbBannerBadge');
+      const sessionBtn = document.getElementById('sessionBtn');
+      const cliPromptDevice = document.getElementById('cliPromptDevice');
+
       if (dev) {
         const verStr = dev.verName ? `v${dev.verName}` : '';
         const adbText = dev.adbReady ? '🟢 ADB: Активен' : '🔴 ADB: Не подключен';
         badge.textContent = `${dev.name} (Онлайн ${verStr}) | ${adbText}`;
         badge.className = dev.adbReady ? 'status online' : 'status waiting';
+
+        if (adbBannerBadge) {
+          adbBannerBadge.textContent = dev.adbReady ? '🟢 ADB: Подключен и готов!' : '🔴 ADB: Не подключен на телефоне';
+          adbBannerBadge.className = dev.adbReady ? 'status online' : 'status offline';
+        }
+
+        if (sessionBtn) {
+          sessionBtn.textContent = `🔔 Запросить сессию (${dev.name})`;
+          sessionBtn.title = `Отправить запрос подтверждения на «${dev.name}»`;
+        }
+
+        if (cliPromptDevice) {
+          cliPromptDevice.textContent = dev.name;
+          cliPromptDevice.className = dev.adbReady ? 'cli-prompt-device' : 'cli-prompt-device waiting';
+        }
         
         const otaNotice = dev.updateAvailable ? ' | ⚠️ Доступно обновление OTA' : ' | ✅ Актуальная версия';
         deviceInfo.textContent = `Модель: ${dev.model} | Версия: ${verStr}${otaNotice} | IP: ${dev.ip || '—'}`;
       } else {
+        if (adbBannerBadge) {
+          adbBannerBadge.textContent = 'Устройство не выбрано';
+          adbBannerBadge.className = 'status offline';
+        }
+
+        if (sessionBtn) {
+          sessionBtn.textContent = '🔔 Запросить сессию';
+          sessionBtn.title = 'Запросить доступ у устройства';
+        }
+
+        if (cliPromptDevice) {
+          cliPromptDevice.textContent = '(no-device)';
+          cliPromptDevice.className = 'cli-prompt-device none';
+        }
+
         if (currentDevices.length > 0) {
           selectedDeviceId = currentDevices[0].id;
           deviceSelect.value = selectedDeviceId;
@@ -486,7 +589,11 @@
       ws.onopen = () => {
         wsBadge.textContent = 'WS: Подключен';
         wsBadge.className = 'status online';
-        appendOutput('[*] Связь с сервером установлена');
+        appendOutput('╔═════════════════════════════════════════════════════════════════════════╗');
+        appendOutput('║                   MamaFix Interactive Terminal CLI v2.3                 ║');
+        appendOutput('║                 Связь с сервером установлена (WebSocket)                ║');
+        appendOutput('╚═════════════════════════════════════════════════════════════════════════╝');
+        appendOutput('Введите "help" для списка команд или "devices" для списка устройств.\n');
       };
 
       ws.onmessage = (e) => {
@@ -507,7 +614,7 @@
           } else if (data.type === 'shell_result') {
             appendOutput(`\n[${data.deviceName || data.deviceId}] $ ${data.cmd}\n${data.output || '(нет вывода)'}\n`);
           } else if (data.type === 'session_status') {
-            const devName = data.deviceName || 'Пользователь';
+            const devName = data.deviceName || 'Устройство';
             if (data.approved) {
               showBanner(`«${devName}» РАЗРЕШИЛ(А) удаленный доступ!`, 'banner-success');
               appendOutput(`\n[!] ✅ «${devName}» РАЗРЕШИЛ(А) доступ.\n`);
@@ -547,6 +654,11 @@
       wsBadge.className = 'status offline';
       badge.textContent = 'Нет связи с сервером';
       badge.className = 'status offline';
+      const cliPromptDevice = document.getElementById('cliPromptDevice');
+      if (cliPromptDevice) {
+        cliPromptDevice.textContent = '(no-server)';
+        cliPromptDevice.className = 'cli-prompt-device none';
+      }
     }
 
     function appendOutput(text) {
@@ -566,25 +678,244 @@
       }, 7000);
     }
 
-    function sendCmd() {
+    /* ─── Interactive Web CLI Engine ─── */
+
+    function handleCliInput() {
       const input = document.getElementById('cmdInput');
-      const cmd = input.value.trim();
-      if (!cmd) return;
-      if (!selectedDeviceId) {
-        alert('Выберите целевое устройство из списка сверху!');
-        return;
-      }
-      if (!ws || ws.readyState !== WebSocket.OPEN) {
-        appendOutput('[!] Ошибка: Панель не подключена к серверу');
-        return;
-      }
-      ws.send(JSON.stringify({ targetDeviceId: selectedDeviceId, action: 'shell', cmd: cmd }));
+      const val = input.value;
+      if (!val.trim()) return;
+      executeCliCommand(val);
       input.value = '';
     }
 
-    function quickCmd(cmd) {
+    function executeCliCommand(rawCmd) {
+      const trimmed = rawCmd.trim();
+      if (!trimmed) return;
+
+      // Save to history (deduplicate latest)
+      if (cmdHistory.length === 0 || cmdHistory[cmdHistory.length - 1] !== trimmed) {
+        cmdHistory.push(trimmed);
+        if (cmdHistory.length > 80) cmdHistory.shift();
+        localStorage.setItem('mamafix_cli_history', JSON.stringify(cmdHistory));
+      }
+      historyIndex = -1;
+
+      const curDev = currentDevices.find(d => d.id === selectedDeviceId);
+      const devName = curDev ? curDev.name : '(no-device)';
+      appendOutput(`\nmamafix [${devName}] $ ${trimmed}`);
+
+      const parts = trimmed.split(/\s+/);
+      const cmd = parts[0].toLowerCase();
+      const args = parts.slice(1).join(' ');
+
+      switch (cmd) {
+        case 'help':
+        case '?':
+          printCliHelp();
+          break;
+
+        case 'devices':
+        case 'ls':
+        case 'list':
+          printCliDevices();
+          break;
+
+        case 'use':
+        case 'select':
+          cliSelectDevice(args);
+          break;
+
+        case 'status':
+        case 'info':
+          printCliStatus(curDev);
+          break;
+
+        case 'session':
+        case 'auth':
+        case 'req':
+          requestSession();
+          break;
+
+        case 'screen':
+        case 'screencap':
+        case 'screenshot':
+          takeScreenshot();
+          break;
+
+        case 'pair':
+          triggerAutoPair();
+          break;
+
+        case 'reconnect':
+          triggerReconnectAdb();
+          break;
+
+        case 'ota':
+        case 'update':
+          triggerOtaUpdate();
+          break;
+
+        case 'clear':
+        case 'cls':
+          clearTerminal();
+          break;
+
+        case 'key':
+          handleKeyCommand(args);
+          break;
+
+        case 'text':
+          if (!args) {
+            appendOutput('[!] Использование: text <сообщение для ввода>');
+            return;
+          }
+          executeShellCmd(`input text '${args.replace(/'/g, "\\'")}'`);
+          break;
+
+        case 'open':
+          if (!args) {
+            appendOutput('[!] Использование: open <https://ссылка>');
+            return;
+          }
+          executeShellCmd(`am start -a android.intent.action.VIEW -d '${args}'`);
+          break;
+
+        case 'reboot':
+          executeShellCmd(`reboot ${args || ''}`.trim());
+          break;
+
+        default:
+          let shellCmd = trimmed;
+          if (shellCmd.startsWith('adb shell ')) {
+            shellCmd = shellCmd.substring(10).trim();
+          }
+          executeShellCmd(shellCmd);
+          break;
+      }
+    }
+
+    function printCliHelp() {
+      appendOutput(`
+======================== MamaFix CLI v2.3 ========================
+Команды терминала:
+  devices, ls             Список всех подключенных устройств
+  use <номер|имя|ID>      Выбрать активное устройство
+  status, info            Подробная информация о выбранном устройстве
+  session, auth           Запросить подтверждение доступа на устройстве
+  screen, screencap       Сделать снимок экрана (скриншот)
+  pair                    Запустить окно сопряжения ADB на телефоне
+  reconnect               Переподключить ADB клиент на телефоне
+  ota, update             Запустить обновление приложения по воздуху (OTA)
+  clear, cls              Очистить экран консоли (также Ctrl+L)
+  key <home|back|recents> Отправить нажатие виртуальной клавиши
+  text <сообщение>        Ввести текст на устройстве (input text)
+  open <url>              Открыть ссылку в браузере устройства
+  reboot [recovery]       Перезагрузить устройство
+  <любая adb команда>     Прямой запуск shell на активном устройстве
+
+Примеры:
+  > devices
+  > use 1                   (или: use S24)
+  > session
+  > screen
+  > dumpsys battery | grep level
+  > pm list packages -3
+==================================================================`);
+    }
+
+    function printCliDevices() {
+      if (currentDevices.length === 0) {
+        appendOutput('[!] Нет подключенных устройств в сети.');
+        return;
+      }
+
+      let out = `\n[+] Подключенные устройства (всего: ${currentDevices.length}):\n`;
+      out += ` #  ${'ID'.padEnd(18)} ${'Имя'.padEnd(20)} ${'Модель'.padEnd(18)} ${'Версия'.padEnd(10)} ${'ADB'.padEnd(12)} IP\n`;
+      out += `───────────────────────────────────────────────────────────────────────────────────\n`;
+
+      currentDevices.forEach((d, i) => {
+        const isAct = d.id === selectedDeviceId;
+        const num = `${i + 1}${isAct ? '*' : ' '}`.padEnd(3);
+        const id = d.id.padEnd(18);
+        const name = (d.name || '—').padEnd(20);
+        const model = (d.model || '—').padEnd(18);
+        const ver = (d.verName ? `v${d.verName}` : '—').padEnd(10);
+        const adb = (d.adbReady ? '🟢 ГОТОВ' : '🔴 ОФФЛАЙН').padEnd(12);
+        const ip = d.ip || '—';
+        out += ` ${num}${id} ${name} ${model} ${ver} ${adb} ${ip}\n`;
+      });
+
+      out += `───────────────────────────────────────────────────────────────────────────────────\n`;
+      out += `* = активное устройство. Переключить: use <номер | имя | ID>\n`;
+      appendOutput(out);
+    }
+
+    function cliSelectDevice(query) {
+      if (!query) {
+        appendOutput('[!] Использование: use <номер | имя | ID_устройства>');
+        return;
+      }
+
+      let target = null;
+      const idx = parseInt(query);
+      if (!isNaN(idx) && idx >= 1 && idx <= currentDevices.length) {
+        target = currentDevices[idx - 1];
+      } else {
+        target = currentDevices.find(d => d.id === query || d.id.startsWith(query));
+        if (!target) {
+          target = currentDevices.find(d => 
+            (d.name && d.name.toLowerCase().includes(query.toLowerCase())) ||
+            (d.model && d.model.toLowerCase().includes(query.toLowerCase()))
+          );
+        }
+      }
+
+      if (target) {
+        selectedDeviceId = target.id;
+        localStorage.setItem('mamafix_selected_device', selectedDeviceId);
+        deviceSelect.value = selectedDeviceId;
+        updateSelectedDeviceUI();
+        appendOutput(`[✓] Активное устройство переключено на: «${target.name}» (ID: ${target.id})`);
+      } else {
+        appendOutput(`[!] Устройство не найдено по запросу "${query}". Введите "devices" для списка.`);
+      }
+    }
+
+    function printCliStatus(dev) {
+      if (!dev) {
+        appendOutput('[!] Целевое устройство не выбрано.');
+        return;
+      }
+
+      const adbStr = dev.adbReady ? '🟢 Подключен и готов' : '🔴 Не подключен на телефоне';
+      const otaStr = dev.updateAvailable ? '⚠️ Доступно обновление OTA' : '✅ Актуальная версия';
+      appendOutput(`
+── Информация об устройстве: «${dev.name}» ──
+• ID:         ${dev.id}
+• Модель:     ${dev.model}
+• Версия ПО:  v${dev.verName || '1.0'} (code ${dev.verCode || 1})
+• ADB Статус: ${adbStr}
+• IP Адрес:   ${dev.ip || '—'}
+• Обновление: ${otaStr}`);
+    }
+
+    function handleKeyCommand(arg) {
+      const KEY_MAP = {
+        home: 3, back: 4, recent: 187, recents: 187, menu: 82, power: 26,
+        enter: 66, tab: 61, space: 62, del: 67, delete: 67, backspace: 67,
+        volup: 24, volume_up: 24, voldown: 25, volume_down: 25
+      };
+      const code = KEY_MAP[arg.toLowerCase()] || parseInt(arg);
+      if (!code) {
+        appendOutput('[!] Укажите клавишу: key home | key back | key recents | key power | key <код>');
+        return;
+      }
+      executeShellCmd(`input keyevent ${code}`);
+    }
+
+    function executeShellCmd(cmd) {
       if (!selectedDeviceId) {
-        alert('Выберите целевое устройство из списка сверху!');
+        appendOutput('[!] Ошибка: Не выбрано активное устройство! Введите "devices" и "use <номер|имя>".');
         return;
       }
       if (!ws || ws.readyState !== WebSocket.OPEN) {
@@ -592,11 +923,20 @@
         return;
       }
       ws.send(JSON.stringify({ targetDeviceId: selectedDeviceId, action: 'shell', cmd: cmd }));
+    }
+
+    // Quick action button wrapper
+    function quickCmd(cmd) {
+      executeCliCommand(cmd);
+    }
+
+    function sendCmd() {
+      handleCliInput();
     }
 
     function requestSession() {
       if (!selectedDeviceId) {
-        alert('Выберите целевое устройство из списка сверху!');
+        appendOutput('[!] Выберите целевое устройство!');
         return;
       }
       if (!ws || ws.readyState !== WebSocket.OPEN) {
@@ -607,25 +947,27 @@
       const name = dev ? dev.name : 'устройство';
       ws.send(JSON.stringify({ targetDeviceId: selectedDeviceId, action: 'request_prompt' }));
       showBanner(`Запрос отправлен на «${name}». Ожидание ответа...`, 'banner-warn');
-      appendOutput(`[?] Запрос сессии отправлен на «${name}»...`);
+      appendOutput(`[?] Запрос подтверждения сессии отправлен на «${name}»...`);
     }
 
     function takeScreenshot() {
       if (!selectedDeviceId) {
-        alert('Выберите целевое устройство из списка сверху!');
+        appendOutput('[!] Выберите целевое устройство!');
         return;
       }
       if (!ws || ws.readyState !== WebSocket.OPEN) {
         appendOutput('[!] Ошибка: Панель не подключена к серверу');
         return;
       }
+      const dev = currentDevices.find(d => d.id === selectedDeviceId);
+      const name = dev ? dev.name : 'устройство';
       ws.send(JSON.stringify({ targetDeviceId: selectedDeviceId, action: 'screenshot' }));
-      appendOutput('[*] Запрос скриншота отправлен...');
+      appendOutput(`[*] Запрос скриншота отправлен на «${name}»...`);
     }
 
     function triggerOtaUpdate() {
       if (!selectedDeviceId) {
-        alert('Выберите целевое устройство для обновления!');
+        appendOutput('[!] Выберите целевое устройство для обновления!');
         return;
       }
       if (!ws || ws.readyState !== WebSocket.OPEN) {
@@ -648,7 +990,7 @@
 
     function triggerAutoPair() {
       if (!selectedDeviceId) {
-        alert('Выберите целевое устройство!');
+        appendOutput('[!] Выберите целевое устройство!');
         return;
       }
       if (!ws || ws.readyState !== WebSocket.OPEN) {
@@ -664,7 +1006,7 @@
 
     function triggerReconnectAdb() {
       if (!selectedDeviceId) {
-        alert('Выберите целевое устройство!');
+        appendOutput('[!] Выберите целевое устройство!');
         return;
       }
       if (!ws || ws.readyState !== WebSocket.OPEN) {
@@ -676,6 +1018,48 @@
       ws.send(JSON.stringify({ targetDeviceId: selectedDeviceId, action: 'reconnect_adb' }));
       appendOutput(`[🔄] Запрос на переподключение ADB отправлен на «${name}»...`);
     }
+
+    // CLI Keyboard Navigation (History, Auto-complete, Clear)
+    const cmdInputElem = document.getElementById('cmdInput');
+    cmdInputElem.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        handleCliInput();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (cmdHistory.length === 0) return;
+        if (historyIndex === -1) {
+          historyIndex = cmdHistory.length - 1;
+        } else if (historyIndex > 0) {
+          historyIndex--;
+        }
+        cmdInputElem.value = cmdHistory[historyIndex] || '';
+        setTimeout(() => cmdInputElem.setSelectionRange(cmdInputElem.value.length, cmdInputElem.value.length), 0);
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (cmdHistory.length === 0) return;
+        if (historyIndex !== -1) {
+          if (historyIndex < cmdHistory.length - 1) {
+            historyIndex++;
+            cmdInputElem.value = cmdHistory[historyIndex] || '';
+          } else {
+            historyIndex = -1;
+            cmdInputElem.value = '';
+          }
+          setTimeout(() => cmdInputElem.setSelectionRange(cmdInputElem.value.length, cmdInputElem.value.length), 0);
+        }
+      } else if (e.key === 'Tab') {
+        e.preventDefault();
+        const current = cmdInputElem.value.trim().toLowerCase();
+        if (!current) return;
+        const match = CLI_AUTOCOMPLETES.find(c => c.startsWith(current));
+        if (match) {
+          cmdInputElem.value = match + ' ';
+        }
+      } else if (e.ctrlKey && e.key === 'l') {
+        e.preventDefault();
+        clearTerminal();
+      }
+    });
 
     connectWebSocket();
   </script>

@@ -308,10 +308,11 @@ class RemoteService : Service() {
             // If user hasn't approved the session, block commands
             if (!isSessionApproved) {
                 Log.w(TAG, "Command $action rejected: session not approved")
+                val myName = getDeviceName(this)
                 val err = JSONObject().apply {
                     put("type", "error")
                     put("deviceId", myId)
-                    put("message", "Сессия не подтверждена на телефоне. Сначала нажмите 'Запросить сессию у мамы'")
+                    put("message", "Сессия не подтверждена на «$myName». Сначала запросите подтверждение сессии.")
                 }
                 webSocket?.send(err.toString())
                 return
