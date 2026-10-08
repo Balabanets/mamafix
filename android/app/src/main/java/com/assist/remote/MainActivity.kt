@@ -42,6 +42,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnRequestOverlay: Button
     private lateinit var tvServiceStatus: TextView
     private lateinit var btnToggleService: Button
+    private lateinit var tvAccessibilityStatus: TextView
+    private lateinit var btnEnableAccessibility: Button
     private lateinit var etServerUrl: EditText
     private lateinit var etAuthToken: EditText
     private lateinit var btnSaveSettings: Button
@@ -169,6 +171,15 @@ class MainActivity : AppCompatActivity() {
 
         btnToggleService.setOnClickListener {
             toggleService()
+        }
+
+        tvAccessibilityStatus = findViewById(R.id.tvAccessibilityStatus)
+        btnEnableAccessibility = findViewById(R.id.btnEnableAccessibility)
+        btnEnableAccessibility.setOnClickListener {
+            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
         }
 
         btnSaveSettings.setOnClickListener {
@@ -408,6 +419,19 @@ class MainActivity : AppCompatActivity() {
             tvServiceStatus.setTextColor(getColor(android.R.color.darker_gray))
             btnToggleService.text = "Запустить фоновую службу"
             btnToggleService.setBackgroundColor(getColor(android.R.color.holo_green_dark))
+        }
+
+        // 4. Accessibility status
+        if (MamaAccessibilityService.isRunning) {
+            tvAccessibilityStatus.text = "Статус: 🟢 Включена (Удаленное управление активно)"
+            tvAccessibilityStatus.setTextColor(getColor(android.R.color.holo_green_dark))
+            btnEnableAccessibility.text = "✓ Служба активна (Настройки)"
+            btnEnableAccessibility.setBackgroundColor(getColor(android.R.color.darker_gray))
+        } else {
+            tvAccessibilityStatus.text = "Статус: 🔴 Отключена (Требуется включить)"
+            tvAccessibilityStatus.setTextColor(getColor(android.R.color.holo_red_dark))
+            btnEnableAccessibility.text = "🛡️ Включить службу спец. возможностей"
+            btnEnableAccessibility.setBackgroundColor(getColor(android.R.color.holo_green_dark))
         }
     }
 }

@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">MamaFix</string>
+    <string name="accessibility_service_description">Служба удаленной помощи MamaFix. Позволяет доверенному администратору видеть экран и помогать в решении проблем.</string>
 </resources>

@@ -79,21 +79,23 @@ function printDevicesTable() {
   console.log(`\n${C.bold}Парк устройств (Всего: ${devices.length}, В сети: ${onlineCount}):${C.reset}`);
   console.log(`${C.gray}─────────────────────────────────────────────────────────────────────────────────────────────────${C.reset}`);
   console.log(
-    `${C.bold}#  ${'ID'.padEnd(18)} ${'Имя'.padEnd(20)} ${'Модель'.padEnd(18)} ${'Статус'.padEnd(12)} ${'ADB'.padEnd(10)} IP${C.reset}`
+    `${C.bold}#  ${'ID'.padEnd(18)} ${'Имя'.padEnd(20)} ${'Модель'.padEnd(18)} ${'Экран'.padEnd(10)} ${'ADB'.padEnd(10)} IP${C.reset}`
   );
   console.log(`${C.gray}─────────────────────────────────────────────────────────────────────────────────────────────────${C.reset}`);
 
   devices.forEach((d, idx) => {
     const isAct = activeDevice && activeDevice.id === d.id;
+    const isWin = (d.os === 'Windows' || (d.model && d.model.toLowerCase().includes('windows')));
+    const icon = isWin ? '💻' : '📱';
     const num = `${idx + 1}${isAct ? '*' : ' '}`.padEnd(3);
     const id = d.id.padEnd(18);
-    const name = (d.name || '—').padEnd(20);
-    const model = (d.model || '—').padEnd(18);
-    const status = d.isOnline ? `${C.green}🟢 ОНЛАЙН  ${C.reset}` : `${C.gray}⚪ ОФФЛАЙН ${C.reset}`;
-    const adb = d.adbReady ? `${C.green}READY     ${C.reset}` : `${C.red}OFFLINE   ${C.reset}`;
+    const name = `${icon} ${(d.name || '—')}`.padEnd(20);
+    const model = (d.model || (isWin ? 'Windows ПК' : '—')).padEnd(18);
+    const screen = d.isOnline ? (isWin || d.accessibilityReady ? `${C.green}READY     ${C.reset}` : `${C.yellow}OFF       ${C.reset}`) : `${C.gray}OFFLINE   ${C.reset}`;
+    const adb = d.isOnline ? (isWin ? `${C.green}WIN(PS)   ${C.reset}` : (d.adbReady ? `${C.green}READY     ${C.reset}` : `${C.red}OFF       ${C.reset}`)) : `${C.gray}OFFLINE   ${C.reset}`;
     const ip = d.ip || '—';
     const highlight = isAct ? C.cyan : '';
-    console.log(`${highlight}${num}${id} ${name} ${model} ${status} ${adb}${ip}${C.reset}`);
+    console.log(`${highlight}${num}${id} ${name} ${model} ${screen}${adb}${ip}${C.reset}`);
   });
 
   console.log(`${C.gray}─────────────────────────────────────────────────────────────────────────────────────────────────${C.reset}`);
@@ -102,31 +104,34 @@ function printDevicesTable() {
 
 function printHelp() {
   console.log(`
-${C.bold}Команды MamaFix CLI:${C.reset}
+${C.bold}Команды MamaFix CLI v2.5:${C.reset}
   ${C.cyan}devices, ls${C.reset}              Список всех устройств парка (онлайн и оффлайн)
   ${C.cyan}use <номер|имя|id>${C.reset}       Выбрать активное устройство для команд
+  ${C.cyan}screen, screencap${C.reset}        Сделать скриншот (сохраняется в локальный PNG файл)
+  ${C.cyan}tap <x> <y>${C.reset}              Кликнуть мышью / пальцем в координаты экрана
+  ${C.cyan}swipe <x1> <y1> <x2> <y2>${C.reset}Свайпнуть по экрану (прокрутка на телефоне)
+  ${C.cyan}key <home|back|recents>${C.reset}  Нажать системную клавишу (Android / Windows)
+  ${C.cyan}text, type <текст>${C.reset}       Ввести текст в активное поле на устройстве
+  ${C.cyan}autoconfirm${C.reset}              Автоматически подтвердить системный диалог ADB на телефоне
+  ${C.cyan}pair${C.reset}                     Открыть окно сопряжения ADB на телефоне
+  ${C.cyan}reconnect${C.reset}                Переподключить встроенный ADB-клиент
+  ${C.cyan}ota, update${C.reset}              Запустить обновление APK по воздуху (OTA)
   ${C.cyan}rename <цель> <новое_имя>${C.reset}Переименовать устройство в реестре парка
   ${C.cyan}delete, rm <цель>${C.reset}        Удалить устройство из реестра парка
   ${C.cyan}status, info${C.reset}             Подробная информация о выбранном устройстве
   ${C.cyan}session, auth${C.reset}            Отправить запрос на подтверждение доступа
-  ${C.cyan}screen, screencap${C.reset}        Сделать скриншот (сохраняется в локальный PNG файл)
-  ${C.cyan}pair${C.reset}                     Открыть окно сопряжения ADB на телефоне
-  ${C.cyan}reconnect${C.reset}                Переподключить встроенный ADB-клиент
-  ${C.cyan}ota, update${C.reset}              Запустить обновление APK по воздуху (OTA)
-  ${C.cyan}key <home|back|recents>${C.reset}  Нажать виртуальную клавишу на телефоне
-  ${C.cyan}text <текст>${C.reset}             Ввести текст на устройстве (input text)
   ${C.cyan}open <url>${C.reset}               Открыть ссылку в браузере устройства
   ${C.cyan}clear, cls${C.reset}               Очистить экран терминала
   ${C.cyan}exit, quit${C.reset}               Выйти из CLI
-  ${C.cyan}<любая adb команда>${C.reset}      Прямое выполнение в adb shell (dumpsys, pm list, input, etc.)
+  ${C.cyan}<любая shell команда>${C.reset}   Выполнение в ADB shell (Android) или PowerShell (Windows ПК)
 
 ${C.dim}Примеры:${C.reset}
   use 1
-  rename S24 "Мама (S24 Ultra)"
-  session
+  rename 1 "ПК Домашний"
   screen
+  Get-Process | select -first 5
+  ipconfig /all
   dumpsys battery | grep level
-  pm list packages -3
 `);
 }
 
@@ -284,25 +289,58 @@ function handleCommand(line) {
       rl.prompt();
       break;
 
+    case 'tap':
+      if (!ensureActiveDevice()) return;
+      const tCoords = rest.split(/\s+/);
+      if (tCoords.length >= 2) {
+        ws.send(JSON.stringify({ targetDeviceId: activeDevice.id, action: 'tap', x: parseFloat(tCoords[0]), y: parseFloat(tCoords[1]) }));
+        console.log(`${C.cyan}[👆] Тап в (${tCoords[0]}, ${tCoords[1]}) на «${activeDevice.name}»${C.reset}`);
+      } else {
+        console.log(`${C.yellow}[!] Использование: tap <x> <y> (от 0.0 до 1.0 или пиксели)${C.reset}`);
+      }
+      rl.prompt();
+      break;
+
+    case 'swipe':
+      if (!ensureActiveDevice()) return;
+      const sCoords = rest.split(/\s+/);
+      if (sCoords.length >= 4) {
+        ws.send(JSON.stringify({
+          targetDeviceId: activeDevice.id,
+          action: 'swipe',
+          x1: parseFloat(sCoords[0]),
+          y1: parseFloat(sCoords[1]),
+          x2: parseFloat(sCoords[2]),
+          y2: parseFloat(sCoords[3]),
+          duration: parseInt(sCoords[4]) || 300
+        }));
+        console.log(`${C.cyan}[👉] Свайп (${sCoords[0]},${sCoords[1]}) -> (${sCoords[2]},${sCoords[3]})${C.reset}`);
+      } else {
+        console.log(`${C.yellow}[!] Использование: swipe <x1> <y1> <x2> <y2> [duration]${C.reset}`);
+      }
+      rl.prompt();
+      break;
+
+    case 'autoconfirm':
+    case 'confirm':
+      if (!ensureActiveDevice()) return;
+      ws.send(JSON.stringify({ targetDeviceId: activeDevice.id, action: 'auto_confirm_adb' }));
+      console.log(`${C.cyan}[🛡️] Запрос на авто-подтверждение диалогов отладки отправлен на «${activeDevice.name}»...${C.reset}`);
+      rl.prompt();
+      break;
+
     case 'key':
       if (!ensureActiveDevice()) return;
-      const keyMap = { home: 3, back: 4, recents: 187, recent: 187, menu: 82, power: 26, enter: 66, volup: 24, voldown: 25 };
-      const keyCode = keyMap[rest.toLowerCase()] || parseInt(rest);
-      if (!keyCode) {
-        console.log(`${C.yellow}[!] Укажите клавишу: key home | key back | key recents | key 26${C.reset}`);
-        rl.prompt();
-        return;
-      }
-      ws.send(JSON.stringify({ targetDeviceId: activeDevice.id, action: 'shell', cmd: `input keyevent ${keyCode}` }));
-      console.log(`${C.dim}[>] input keyevent ${keyCode}${C.reset}`);
+      ws.send(JSON.stringify({ targetDeviceId: activeDevice.id, action: 'key', key: rest.trim() }));
+      console.log(`${C.dim}[>] key: ${rest.trim()}${C.reset}`);
       rl.prompt();
       break;
 
     case 'text':
+    case 'type':
       if (!ensureActiveDevice()) return;
-      const escaped = rest.replace(/'/g, "\\'");
-      ws.send(JSON.stringify({ targetDeviceId: activeDevice.id, action: 'shell', cmd: `input text '${escaped}'` }));
-      console.log(`${C.dim}[>] input text '${escaped}'${C.reset}`);
+      ws.send(JSON.stringify({ targetDeviceId: activeDevice.id, action: 'type', text: rest }));
+      console.log(`${C.dim}[>] text: "${rest}"${C.reset}`);
       rl.prompt();
       break;
 

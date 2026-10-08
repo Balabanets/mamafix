@@ -13,9 +13,10 @@ const AUTH_TOKEN = process.env.AUTH_TOKEN || "REDACTED_OLD_TOKEN";
 const FLEET_FILE = path.join(__dirname, 'devices.json');
 
 const CURRENT_VERSION = {
-  versionCode: 6,
-  versionName: "2.4",
+  versionCode: 7,
+  versionName: "2.5",
   apkUrl: "https://mamafix.balabanets.uk/download/mamafix.apk",
+  desktopUrl: "https://mamafix.balabanets.uk/download/MamaFixDesktop.exe",
   updatedAt: Date.now()
 };
 
@@ -79,18 +80,22 @@ function getDevicesListPayload() {
   const list = [];
   for (const [id, dev] of fleet.entries()) {
     const isOnline = activeDeviceSockets.has(id) && activeDeviceSockets.get(id).readyState === WebSocket.OPEN;
+    const os = dev.os || ((dev.model && dev.model.toLowerCase().includes('windows')) ? 'Windows' : 'Android');
+    const isWin = os === 'Windows';
     list.push({
       id: dev.id,
       name: dev.name || 'Без названия',
-      model: dev.model || 'Android устройство',
+      model: dev.model || (isWin ? 'Windows ПК' : 'Android устройство'),
+      os,
       ip: dev.ip,
       firstSeen: dev.firstSeen || Date.now(),
       lastSeen: dev.lastSeen || Date.now(),
       isOnline,
       verCode: dev.verCode || 1,
       verName: dev.verName || '1.0',
-      adbReady: isOnline ? !!dev.adbReady : false,
-      updateAvailable: (dev.verCode || 1) < CURRENT_VERSION.versionCode,
+      adbReady: isOnline ? (isWin ? true : !!dev.adbReady) : false,
+      accessibilityReady: isOnline ? (isWin ? true : !!dev.accessibilityReady) : false,
+      updateAvailable: (!isWin && (dev.verCode || 1) < CURRENT_VERSION.versionCode),
       notes: dev.notes || ''
     });
   }
@@ -156,7 +161,11 @@ wss.on('connection', (ws, req) => {
     const deviceModel = decodeURIComponent(url.searchParams.get('model') || 'Android');
     const verCode = parseInt(url.searchParams.get('verCode')) || 1;
     const verName = decodeURIComponent(url.searchParams.get('verName') || '1.0');
-    const adbReady = url.searchParams.get('adbReady') === 'true';
+    const osParam = url.searchParams.get('os');
+    const isWindows = (osParam && osParam.toLowerCase() === 'windows') || deviceModel.toLowerCase().includes('windows');
+    const os = isWindows ? 'Windows' : 'Android';
+    const adbReady = isWindows ? true : url.searchParams.get('adbReady') === 'true';
+    const accessibilityReady = isWindows ? true : url.searchParams.get('accessibilityReady') === 'true';
     const remoteIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
 
     // Replace old socket if already active
@@ -175,12 +184,14 @@ wss.on('connection', (ws, req) => {
         id: deviceId,
         name: deviceName,
         model: deviceModel,
+        os,
         ip: remoteIp,
         firstSeen: Date.now(),
         lastSeen: Date.now(),
         verCode,
         verName,
         adbReady,
+        accessibilityReady,
         notes: ''
       };
       fleet.set(deviceId, devRecord);
@@ -190,17 +201,19 @@ wss.on('connection', (ws, req) => {
         devRecord.name = deviceName;
       }
       devRecord.model = deviceModel || devRecord.model;
+      devRecord.os = os;
       devRecord.ip = remoteIp;
       devRecord.lastSeen = Date.now();
       devRecord.verCode = verCode;
       devRecord.verName = verName;
       devRecord.adbReady = adbReady;
+      devRecord.accessibilityReady = accessibilityReady;
     }
 
     saveFleet();
     activeDeviceSockets.set(deviceId, ws);
 
-    console.log(`[+] Device connected: "${devRecord.name}" (${devRecord.model}, v${verName}, ADB: ${adbReady}, ID: ${deviceId})`);
+    console.log(`[+] Device connected: "${devRecord.name}" (${devRecord.model}, OS: ${os}, v${verName}, ADB: ${adbReady}, Acc: ${accessibilityReady}, ID: ${deviceId})`);
 
     if (isNew) {
       console.log(`[🎉] New device registered into fleet: "${devRecord.name}" (${deviceId})`);
@@ -212,8 +225,8 @@ wss.on('connection', (ws, req) => {
 
     notifyAdmins(getDevicesListPayload());
 
-    // Auto-trigger OTA update if device version is outdated
-    if (verCode < CURRENT_VERSION.versionCode) {
+    // Auto-trigger OTA update if device version is outdated (Android APK only)
+    if (!isWindows && verCode < CURRENT_VERSION.versionCode) {
       console.log(`[!] Device "${devRecord.name}" is outdated (v${verName} code ${verCode} < code ${CURRENT_VERSION.versionCode}). Initiating auto OTA...`);
       setTimeout(() => {
         if (ws.readyState === WebSocket.OPEN) {
@@ -245,6 +258,14 @@ wss.on('connection', (ws, req) => {
               currentDev.lastSeen = Date.now();
               saveFleet();
               console.log(`[*] Device "${currentDev.name}" ADB status updated: ${currentDev.adbReady}`);
+              notifyAdmins(getDevicesListPayload());
+            }
+          } else if (parsed.type === 'device_accessibility_status') {
+            if (currentDev) {
+              currentDev.accessibilityReady = !!parsed.accessibilityReady;
+              currentDev.lastSeen = Date.now();
+              saveFleet();
+              console.log(`[*] Device "${currentDev.name}" Accessibility status updated: ${currentDev.accessibilityReady}`);
               notifyAdmins(getDevicesListPayload());
             }
           }

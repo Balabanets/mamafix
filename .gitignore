@@ -14,3 +14,4 @@ npm-debug.log*
 .DS_Store
 Thumbs.db
 *.tar.gz
+server/public/download/

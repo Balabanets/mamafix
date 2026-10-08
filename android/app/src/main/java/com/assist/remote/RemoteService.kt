@@ -103,6 +103,11 @@ class RemoteService : Service() {
             }
         })
 
+        // Listen for Accessibility Service state changes
+        MamaAccessibilityService.onServiceStateChanged = { isReady ->
+            sendAccessibilityStatus(isReady)
+        }
+
         // Auto-connect to ADB if a port was previously saved
         serviceScope.launch {
             val savedPort = AdbManager.getSavedConnectPort()
@@ -172,7 +177,8 @@ class RemoteService : Service() {
         val encVerName = URLEncoder.encode(verName, "UTF-8")
 
         val adbReady = AdbManager.isConnected()
-        return "$baseUrl${separator}type=device&token=$token&id=$deviceId&name=$encName&model=$encModel&verCode=$verCode&verName=$encVerName&adbReady=$adbReady"
+        val accessibilityReady = MamaAccessibilityService.isRunning
+        return "$baseUrl${separator}type=device&token=$token&id=$deviceId&name=$encName&model=$encModel&verCode=$verCode&verName=$encVerName&adbReady=$adbReady&accessibilityReady=$accessibilityReady"
     }
 
     private fun connectWebSocket() {
@@ -331,7 +337,87 @@ class RemoteService : Service() {
 
             when (action) {
                 "screenshot" -> {
-                    executeScreencap()
+                    handleScreenshotRequest()
+                }
+                "tap" -> {
+                    val x = json.optDouble("x", -1.0).toFloat()
+                    val y = json.optDouble("y", -1.0).toFloat()
+                    val accService = MamaAccessibilityService.instance
+                    if (accService != null && x >= 0 && y >= 0) {
+                        accService.tap(x, y) {
+                            mainHandler.postDelayed({ handleScreenshotRequest() }, 350)
+                        }
+                    } else {
+                        val dm = resources.displayMetrics
+                        val absX = if (x <= 1.0f) (x * dm.widthPixels).toInt() else x.toInt()
+                        val absY = if (y <= 1.0f) (y * dm.heightPixels).toInt() else y.toInt()
+                        executeShellCmd("input tap $absX $absY")
+                        mainHandler.postDelayed({ handleScreenshotRequest() }, 500)
+                    }
+                }
+                "swipe" -> {
+                    val x1 = json.optDouble("x1", 0.0).toFloat()
+                    val y1 = json.optDouble("y1", 0.0).toFloat()
+                    val x2 = json.optDouble("x2", 0.0).toFloat()
+                    val y2 = json.optDouble("y2", 0.0).toFloat()
+                    val duration = json.optLong("duration", 300)
+                    val accService = MamaAccessibilityService.instance
+                    if (accService != null) {
+                        accService.swipe(x1, y1, x2, y2, duration) {
+                            mainHandler.postDelayed({ handleScreenshotRequest() }, 400)
+                        }
+                    } else {
+                        val dm = resources.displayMetrics
+                        val sx = if (x1 <= 1.0f) (x1 * dm.widthPixels).toInt() else x1.toInt()
+                        val sy = if (y1 <= 1.0f) (y1 * dm.heightPixels).toInt() else y1.toInt()
+                        val ex = if (x2 <= 1.0f) (x2 * dm.widthPixels).toInt() else x2.toInt()
+                        val ey = if (y2 <= 1.0f) (y2 * dm.heightPixels).toInt() else y2.toInt()
+                        executeShellCmd("input swipe $sx $sy $ex $ey $duration")
+                        mainHandler.postDelayed({ handleScreenshotRequest() }, 500)
+                    }
+                }
+                "key" -> {
+                    val key = json.optString("key")
+                    val accService = MamaAccessibilityService.instance
+                    val handled = accService?.pressKey(key) ?: false
+                    if (handled) {
+                        mainHandler.postDelayed({ handleScreenshotRequest() }, 300)
+                    } else {
+                        val code = when (key.lowercase()) {
+                            "back" -> 4
+                            "home" -> 3
+                            "recent", "recents" -> 187
+                            "notifications", "notif" -> 83
+                            else -> json.optInt("code", 0)
+                        }
+                        if (code > 0) {
+                            executeShellCmd("input keyevent $code")
+                            mainHandler.postDelayed({ handleScreenshotRequest() }, 400)
+                        }
+                    }
+                }
+                "type", "text" -> {
+                    val text = json.optString("text")
+                    val accService = MamaAccessibilityService.instance
+                    val handled = accService?.typeText(text) ?: false
+                    if (handled) {
+                        mainHandler.postDelayed({ handleScreenshotRequest() }, 300)
+                    } else {
+                        executeShellCmd("input text '${text.replace("'", "\\'")}'")
+                        mainHandler.postDelayed({ handleScreenshotRequest() }, 400)
+                    }
+                }
+                "auto_confirm_adb" -> {
+                    val accService = MamaAccessibilityService.instance
+                    val clicked = accService?.autoConfirmAdbDialog() ?: false
+                    val res = JSONObject().apply {
+                        put("type", "shell_result")
+                        put("deviceId", myId)
+                        put("cmd", "auto_confirm_adb")
+                        put("output", if (clicked) "[✓] Кнопка подтверждения ADB нажата автоматически через Accessibility!" else "[!] Кнопка подтверждения на экране не найдена.")
+                    }
+                    webSocket?.send(res.toString())
+                    mainHandler.postDelayed({ handleScreenshotRequest() }, 500)
                 }
                 "shell" -> {
                     val cmd = json.optString("cmd")
@@ -350,6 +436,37 @@ class RemoteService : Service() {
             put("adbReady", isConnected)
         }
         webSocket?.send(res.toString())
+    }
+
+    fun sendAccessibilityStatus(isReady: Boolean) {
+        val res = JSONObject().apply {
+            put("type", "device_accessibility_status")
+            put("deviceId", getDeviceId(this@RemoteService))
+            put("accessibilityReady", isReady)
+        }
+        webSocket?.send(res.toString())
+    }
+
+    private fun handleScreenshotRequest() {
+        val accService = MamaAccessibilityService.instance
+        if (accService != null) {
+            accService.takeScreen { b64, error ->
+                if (b64 != null) {
+                    val res = JSONObject().apply {
+                        put("type", "screenshot")
+                        put("deviceId", getDeviceId(this@RemoteService))
+                        put("payload", b64)
+                        put("source", "accessibility")
+                    }
+                    webSocket?.send(res.toString())
+                } else {
+                    Log.w(TAG, "Accessibility takeScreen error: $error. Falling back to ADB screencap...")
+                    executeScreencap()
+                }
+            }
+        } else {
+            executeScreencap()
+        }
     }
 
     fun reportPromptStatus(approved: Boolean) {
