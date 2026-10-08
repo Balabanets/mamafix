@@ -1,0 +1,14 @@
+version: '3.8'
+
+services:
+  assist-server:
+    build: .
+    container_name: mamafix-server
+    restart: unless-stopped
+    environment:
+      - PORT=3000
+      - AUTH_TOKEN=REDACTED_OLD_TOKEN
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./public/download:/app/public/download
