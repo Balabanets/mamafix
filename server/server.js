@@ -8,7 +8,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = process.env.PORT || 3000;
-const AUTH_TOKEN = process.env.AUTH_TOKEN || "super_secret_token_123";
+const AUTH_TOKEN = process.env.AUTH_TOKEN || "REDACTED_OLD_TOKEN";
 
 const app = express();
 const server = createServer(app);
@@ -16,9 +16,25 @@ const wss = new WebSocketServer({ server });
 
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Set of connected admin sockets to support multiple tabs or reloads
+// Set of connected admin sockets
 const adminSockets = new Set();
-let deviceSocket = null;
+
+// Map of connected devices: deviceId -> { ws, id, name, model, ip, connectedAt, lastSeen }
+const connectedDevices = new Map();
+
+function getDevicesListPayload() {
+  const list = [];
+  for (const [id, dev] of connectedDevices.entries()) {
+    list.push({
+      id: dev.id,
+      name: dev.name || 'Без названия',
+      model: dev.model || 'Android устройство',
+      ip: dev.ip,
+      connectedAt: dev.connectedAt
+    });
+  }
+  return { type: 'devices_list', devices: list };
+}
 
 function notifyAdmins(payload) {
   const data = JSON.stringify(payload);
@@ -63,50 +79,96 @@ wss.on('connection', (ws, req) => {
   }
 
   if (clientType === 'device') {
-    if (deviceSocket && deviceSocket !== ws && deviceSocket.readyState === WebSocket.OPEN) {
-      console.log('[~] Replacing existing device socket');
-      deviceSocket.close(1000, 'Replaced by new connection');
+    const deviceId = url.searchParams.get('id') || `dev_${Math.random().toString(36).substring(2, 8)}`;
+    const deviceName = decodeURIComponent(url.searchParams.get('name') || 'Устройство');
+    const deviceModel = decodeURIComponent(url.searchParams.get('model') || 'Android');
+    const remoteIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+
+    // If an existing socket exists for this device ID, close it
+    if (connectedDevices.has(deviceId)) {
+      const old = connectedDevices.get(deviceId);
+      if (old.ws !== ws && old.ws.readyState === WebSocket.OPEN) {
+        console.log(`[~] Replacing existing socket for device: ${deviceName} (${deviceId})`);
+        old.ws.close(1000, 'Replaced by new connection');
+      }
     }
 
-    deviceSocket = ws;
-    console.log('[+] Android device connected');
-    notifyAdmins({ type: 'status', deviceOnline: true });
+    connectedDevices.set(deviceId, {
+      ws,
+      id: deviceId,
+      name: deviceName,
+      model: deviceModel,
+      ip: remoteIp,
+      connectedAt: Date.now()
+    });
+
+    console.log(`[+] Device connected: "${deviceName}" (${deviceModel}, ID: ${deviceId}) from ${remoteIp}`);
+    notifyAdmins(getDevicesListPayload());
 
     ws.on('message', (msg) => {
-      // Forward messages from device (screenshot, shell output, session status) to admins
-      const messageStr = msg.toString();
-      for (const admin of adminSockets) {
-        if (admin.readyState === WebSocket.OPEN) {
-          admin.send(messageStr);
+      try {
+        const messageStr = msg.toString();
+        let parsed = null;
+        try {
+          parsed = JSON.parse(messageStr);
+        } catch (_) {}
+
+        if (parsed && typeof parsed === 'object') {
+          parsed.deviceId = deviceId;
+          parsed.deviceName = deviceName;
+          notifyAdmins(parsed);
+        } else {
+          notifyAdmins({ type: 'raw', deviceId, payload: messageStr });
         }
+      } catch (err) {
+        console.error('[!] Error forwarding device message:', err.message);
       }
     });
 
     ws.on('close', () => {
-      if (deviceSocket === ws) {
-        deviceSocket = null;
-        console.log('[-] Android device disconnected');
-        notifyAdmins({ type: 'status', deviceOnline: false });
+      const current = connectedDevices.get(deviceId);
+      if (current && current.ws === ws) {
+        connectedDevices.delete(deviceId);
+        console.log(`[-] Device disconnected: "${deviceName}" (${deviceId})`);
+        notifyAdmins(getDevicesListPayload());
       }
     });
 
     ws.on('error', (err) => {
-      console.error('[!] Device socket error:', err.message);
+      console.error(`[!] Socket error on device "${deviceName}":`, err.message);
     });
+
   } else if (clientType === 'admin') {
     adminSockets.add(ws);
     console.log(`[+] Admin web client connected (total admins: ${adminSockets.size})`);
     
-    // Immediately send current device status to newly connected admin
-    ws.send(JSON.stringify({ type: 'status', deviceOnline: !!deviceSocket }));
+    // Immediately send full list of connected devices
+    ws.send(JSON.stringify(getDevicesListPayload()));
 
     ws.on('message', (msg) => {
-      const messageStr = msg.toString();
-      // Forward commands from browser to device
-      if (deviceSocket && deviceSocket.readyState === WebSocket.OPEN) {
-        deviceSocket.send(messageStr);
-      } else {
-        ws.send(JSON.stringify({ type: 'error', message: 'Device is offline' }));
+      try {
+        const data = JSON.parse(msg.toString());
+        const targetDeviceId = data.targetDeviceId;
+
+        if (targetDeviceId && connectedDevices.has(targetDeviceId)) {
+          const target = connectedDevices.get(targetDeviceId);
+          if (target.ws.readyState === WebSocket.OPEN) {
+            target.ws.send(JSON.stringify(data));
+          } else {
+            ws.send(JSON.stringify({ type: 'error', message: `Устройство "${target.name}" недоступно`, deviceId: targetDeviceId }));
+          }
+        } else if (!targetDeviceId && connectedDevices.size === 1) {
+          // If only 1 device is connected, route automatically to it
+          const onlyDevice = connectedDevices.values().next().value;
+          if (onlyDevice && onlyDevice.ws.readyState === WebSocket.OPEN) {
+            data.targetDeviceId = onlyDevice.id;
+            onlyDevice.ws.send(JSON.stringify(data));
+          }
+        } else {
+          ws.send(JSON.stringify({ type: 'error', message: 'Целевое устройство не выбрано или оффлайн' }));
+        }
+      } catch (err) {
+        console.error('[!] Error processing admin message:', err.message);
       }
     });
 
@@ -119,6 +181,7 @@ wss.on('connection', (ws, req) => {
       console.error('[!] Admin socket error:', err.message);
       adminSockets.delete(ws);
     });
+
   } else {
     console.warn(`[!] Unknown client type: ${clientType}`);
     ws.close(4002, 'Unknown client type');
@@ -129,7 +192,8 @@ wss.on('connection', (ws, req) => {
 app.get('/health', (req, res) => {
   res.json({
     status: 'ok',
-    deviceOnline: !!deviceSocket,
+    devicesCount: connectedDevices.size,
+    devices: Array.from(connectedDevices.values()).map(d => ({ id: d.id, name: d.name, model: d.model })),
     adminCount: adminSockets.size,
     uptime: process.uptime()
   });

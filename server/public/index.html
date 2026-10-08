@@ -3,24 +3,24 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>MamaFix — Remote Assist Panel</title>
+  <title>MamaFix — Remote Assist Fleet Control</title>
   <style>
     :root {
-      --bg: #121212;
-      --card-bg: #1e1e1e;
-      --border: #333333;
-      --text: #e0e0e0;
-      --text-muted: #888888;
-      --primary: #0288d1;
-      --primary-hover: #039be5;
-      --warn: #f57c00;
-      --warn-hover: #fb8c00;
-      --success: #1b5e20;
-      --success-text: #a5d6a7;
-      --danger: #b71c1c;
-      --danger-text: #ef9a9a;
-      --term-bg: #0a0a0a;
-      --term-text: #00ff66;
+      --bg: #0f172a;
+      --card-bg: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --text-muted: #94a3b8;
+      --primary: #0284c7;
+      --primary-hover: #0369a1;
+      --warn: #ea580c;
+      --warn-hover: #c2410c;
+      --success: #15803d;
+      --success-text: #86efac;
+      --danger: #b91c1c;
+      --danger-text: #fca5a5;
+      --term-bg: #020617;
+      --term-text: #22c55e;
     }
 
     * { box-sizing: border-box; }
@@ -49,7 +49,17 @@
       gap: 12px;
     }
 
-    h2 { margin: 0; font-size: 1.5rem; }
+    .logo-badge {
+      background: linear-gradient(135deg, #0284c7, #6366f1);
+      color: #fff;
+      font-weight: bold;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 1.1rem;
+      letter-spacing: 0.5px;
+    }
+
+    h2 { margin: 0; font-size: 1.4rem; }
 
     .header-actions {
       display: flex;
@@ -59,28 +69,28 @@
     }
 
     .status {
-      padding: 8px 14px;
+      padding: 6px 12px;
       border-radius: 6px;
       display: inline-flex;
       align-items: center;
       gap: 6px;
       font-weight: 600;
-      font-size: 0.9rem;
+      font-size: 0.85rem;
       letter-spacing: 0.3px;
     }
-    .online { background: var(--success); color: var(--success-text); }
-    .offline { background: var(--danger); color: var(--danger-text); }
-    .waiting { background: #5d4037; color: #ffccbc; }
+    .online { background: #166534; color: var(--success-text); }
+    .offline { background: #991b1b; color: var(--danger-text); }
+    .waiting { background: #854d0e; color: #fef08a; }
 
     .btn {
-      padding: 8px 16px;
+      padding: 8px 14px;
       background: var(--primary);
       border: none;
       color: #fff;
       cursor: pointer;
       border-radius: 6px;
       font-weight: 600;
-      font-size: 0.9rem;
+      font-size: 0.85rem;
       transition: background 0.2s, transform 0.1s;
       display: inline-flex;
       align-items: center;
@@ -91,29 +101,68 @@
     .btn:active { transform: scale(0.98); }
     .btn-warn { background: var(--warn); }
     .btn-warn:hover { background: var(--warn-hover); }
-    .btn-secondary { background: #37474f; }
-    .btn-secondary:hover { background: #455a64; }
-    .btn-download { background: #2e7d32; }
-    .btn-download:hover { background: #388e3c; }
+    .btn-secondary { background: #334155; }
+    .btn-secondary:hover { background: #475569; }
+    .btn-download { background: #059669; }
+    .btn-download:hover { background: #047857; }
+
+    /* Device Selector Toolbar */
+    .devices-toolbar {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 16px;
+      margin-bottom: 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 15px;
+    }
+
+    .device-picker {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex: 1;
+      min-width: 280px;
+    }
+
+    select {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      color: #fff;
+      padding: 8px 14px;
+      border-radius: 6px;
+      font-size: 0.95rem;
+      font-weight: 500;
+      min-width: 240px;
+      cursor: pointer;
+    }
+    select:focus { outline: none; border-color: var(--primary); }
+
+    .device-info-badge {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+    }
 
     .token-bar {
       display: flex;
       align-items: center;
-      gap: 8px;
-      background: var(--card-bg);
-      padding: 6px 12px;
+      gap: 6px;
+      background: #0f172a;
+      padding: 4px 8px;
       border-radius: 6px;
       border: 1px solid var(--border);
     }
     .token-bar input {
-      background: #111;
-      border: 1px solid #444;
+      background: transparent;
+      border: none;
       color: #fff;
-      padding: 6px 10px;
-      border-radius: 4px;
+      padding: 4px;
       font-family: monospace;
-      font-size: 0.85rem;
-      width: 170px;
+      font-size: 0.8rem;
+      width: 140px;
     }
 
     .banner {
@@ -122,11 +171,12 @@
       border-radius: 6px;
       margin-bottom: 15px;
       font-weight: 500;
+      font-size: 0.9rem;
     }
     .banner.visible { display: block; }
-    .banner-warn { background: #e65100; color: #fff; }
-    .banner-success { background: #2e7d32; color: #fff; }
-    .banner-error { background: #c62828; color: #fff; }
+    .banner-warn { background: #c2410c; color: #fff; }
+    .banner-success { background: #15803d; color: #fff; }
+    .banner-error { background: #b91c1c; color: #fff; }
 
     .grid {
       display: flex;
@@ -148,15 +198,15 @@
       margin-bottom: 10px;
     }
     .quick-btn {
-      background: #263238;
-      border: 1px solid #37474f;
-      color: #cfd8dc;
+      background: #1e293b;
+      border: 1px solid var(--border);
+      color: #cbd5e1;
       padding: 5px 10px;
       border-radius: 4px;
-      font-size: 0.82rem;
+      font-size: 0.8rem;
       cursor: pointer;
     }
-    .quick-btn:hover { background: #37474f; color: #fff; }
+    .quick-btn:hover { background: #334155; color: #fff; }
 
     textarea {
       width: 100%;
@@ -168,7 +218,7 @@
       font-family: "Cascadia Code", "Fira Code", Consolas, Monaco, monospace;
       font-size: 0.9rem;
       line-height: 1.4;
-      border-radius: 6px;
+      border-radius: 8px;
       box-sizing: border-box;
       resize: vertical;
     }
@@ -182,8 +232,8 @@
     input[type="text"] {
       flex: 1;
       padding: 10px 14px;
-      background: #222;
-      border: 1px solid #444;
+      background: #1e293b;
+      border: 1px solid var(--border);
       color: #fff;
       border-radius: 6px;
       font-family: monospace;
@@ -204,14 +254,14 @@
     .screen-box {
       width: 360px;
       height: 720px;
-      background: var(--card-bg);
+      background: #020617;
       border: 2px solid var(--border);
       display: flex;
       align-items: center;
       justify-content: center;
       overflow: hidden;
-      border-radius: 16px;
-      box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+      border-radius: 20px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.6);
       position: relative;
     }
 
@@ -244,44 +294,59 @@
 <body>
   <header>
     <div class="header-title">
-      <h2>MamaFix Remote Assist</h2>
-      <span id="statusBadge" class="status offline">Device Offline</span>
-      <span id="wsBadge" class="status offline" style="font-size: 0.75rem; padding: 4px 8px;">WS: Disconnected</span>
+      <div class="logo-badge">MamaFix</div>
+      <h2>Панель удаленного управления</h2>
+      <span id="wsBadge" class="status waiting" style="font-size: 0.75rem;">WS: Подключение...</span>
     </div>
 
     <div class="header-actions">
       <div class="token-bar">
-        <label for="tokenInput" style="font-size: 0.8rem; color: #aaa;">Token:</label>
-        <input type="password" id="tokenInput" placeholder="AUTH_TOKEN">
-        <button class="btn btn-secondary" style="padding: 5px 10px;" onclick="saveAndReconnectToken()">OK</button>
+        <label for="tokenInput" style="font-size: 0.75rem; color: #94a3b8;">Токен:</label>
+        <input type="password" id="tokenInput" placeholder="Токен">
+        <button class="btn btn-secondary" style="padding: 3px 8px; font-size: 0.75rem;" onclick="saveAndReconnectToken()">OK</button>
       </div>
-      <a href="/download/mamafix.apk" download id="downloadApkLink" class="btn btn-download" title="Скачать скомпилированный APK">
-        📥 APK
+      <a href="/download/mamafix.apk" download class="btn btn-download" title="Скачать MamaFix APK">
+        📱 Скачать APK
       </a>
-      <button class="btn btn-warn" onclick="requestSession()">Запросить сессию у мамы</button>
-      <button class="btn" onclick="takeScreenshot()">📸 Скриншот</button>
     </div>
   </header>
+
+  <!-- Multi-Device Toolbar -->
+  <div class="devices-toolbar">
+    <div class="device-picker">
+      <label for="deviceSelect" style="font-weight: 600; font-size: 0.9rem;">Устройство:</label>
+      <select id="deviceSelect" onchange="onDeviceSelected()">
+        <option value="">(Поиск устройств...)</option>
+      </select>
+      <span id="deviceInfo" class="device-info-badge"></span>
+    </div>
+
+    <div style="display: flex; gap: 10px; align-items: center;">
+      <span id="statusBadge" class="status offline">Устройство не выбрано</span>
+      <button class="btn btn-warn" onclick="requestSession()">🔔 Запросить сессию</button>
+      <button class="btn" onclick="takeScreenshot()">📸 Скриншот</button>
+    </div>
+  </div>
 
   <div id="sessionBanner" class="banner"></div>
 
   <div class="grid">
     <div class="terminal-box">
       <div class="quick-actions">
-        <span style="font-size: 0.8rem; color: #888; align-self: center;">Быстрые команды:</span>
+        <span style="font-size: 0.8rem; color: #94a3b8; align-self: center;">Быстрые действия:</span>
         <button class="quick-btn" onclick="quickCmd('input keyevent 4')">◀ Назад</button>
         <button class="quick-btn" onclick="quickCmd('input keyevent 3')">⬤ Домой</button>
         <button class="quick-btn" onclick="quickCmd('input keyevent 187')">▢ Недавние</button>
         <button class="quick-btn" onclick="quickCmd('dumpsys battery | grep -E &quot;level|status|powered&quot;')">🔋 Батарея</button>
         <button class="quick-btn" onclick="quickCmd('dumpsys window | grep -E &quot;mCurrentFocus|mFocusedApp&quot;')">🪟 Активное окно</button>
         <button class="quick-btn" onclick="quickCmd('pm list packages -3')">📦 Сторонние приложения</button>
-        <button class="quick-btn" onclick="clearTerminal()">Очистить консоль</button>
+        <button class="quick-btn" onclick="clearTerminal()">Очистить терминал</button>
       </div>
 
-      <textarea id="output" readonly placeholder="Output will appear here..."></textarea>
+      <textarea id="output" readonly placeholder="Вывод консоли появится здесь..."></textarea>
       
       <div class="cmd-bar">
-        <input type="text" id="cmdInput" placeholder="adb shell command (например: pm list packages)" onkeydown="if(event.key==='Enter') sendCmd()">
+        <input type="text" id="cmdInput" placeholder="Команда ADB Shell (например: pm list packages)" onkeydown="if(event.key==='Enter') sendCmd()">
         <button class="btn" onclick="sendCmd()">Отправить</button>
       </div>
     </div>
@@ -289,7 +354,7 @@
     <div class="screen-container">
       <div class="screen-box">
         <div id="screenPlaceholder" class="screen-placeholder">
-          Скриншот не загружен.<br>Нажмите «📸 Скриншот» для обновления экрана.
+          Скриншот не загружен.<br>Выберите устройство и нажмите «📸 Скриншот».
         </div>
         <img id="screenImg" alt="Screen preview" style="display: none;">
       </div>
@@ -306,6 +371,8 @@
     const tokenInput = document.getElementById('tokenInput');
     tokenInput.value = token;
 
+    const deviceSelect = document.getElementById('deviceSelect');
+    const deviceInfo = document.getElementById('deviceInfo');
     const output = document.getElementById('output');
     const badge = document.getElementById('statusBadge');
     const wsBadge = document.getElementById('wsBadge');
@@ -314,6 +381,8 @@
     const screenMeta = document.getElementById('screenMeta');
     const banner = document.getElementById('sessionBanner');
 
+    let currentDevices = [];
+    let selectedDeviceId = localStorage.getItem('mamafix_selected_device') || '';
     let ws = null;
     let reconnectTimer = null;
 
@@ -321,6 +390,62 @@
       token = tokenInput.value.trim();
       localStorage.setItem('mamafix_token', token);
       connectWebSocket();
+    }
+
+    function onDeviceSelected() {
+      selectedDeviceId = deviceSelect.value;
+      localStorage.setItem('mamafix_selected_device', selectedDeviceId);
+      updateSelectedDeviceUI();
+    }
+
+    function updateSelectedDeviceUI() {
+      const dev = currentDevices.find(d => d.id === selectedDeviceId);
+      if (dev) {
+        badge.textContent = `${dev.name} (Онлайн)`;
+        badge.className = 'status online';
+        deviceInfo.textContent = `Модель: ${dev.model} | IP: ${dev.ip || '—'}`;
+      } else {
+        if (currentDevices.length > 0) {
+          selectedDeviceId = currentDevices[0].id;
+          deviceSelect.value = selectedDeviceId;
+          updateSelectedDeviceUI();
+          return;
+        }
+        badge.textContent = 'Нет активных устройств';
+        badge.className = 'status offline';
+        deviceInfo.textContent = '';
+      }
+    }
+
+    function renderDeviceSelect(devices) {
+      currentDevices = devices || [];
+      deviceSelect.innerHTML = '';
+
+      if (currentDevices.length === 0) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = '(Нет подключенных устройств)';
+        deviceSelect.appendChild(opt);
+        updateSelectedDeviceUI();
+        return;
+      }
+
+      currentDevices.forEach(d => {
+        const opt = document.createElement('option');
+        opt.value = d.id;
+        opt.textContent = `📱 ${d.name} (${d.model})`;
+        if (d.id === selectedDeviceId) {
+          opt.selected = true;
+        }
+        deviceSelect.appendChild(opt);
+      });
+
+      if (!currentDevices.some(d => d.id === selectedDeviceId)) {
+        selectedDeviceId = currentDevices[0].id;
+        deviceSelect.value = selectedDeviceId;
+      }
+
+      updateSelectedDeviceUI();
     }
 
     function connectWebSocket() {
@@ -332,48 +457,47 @@
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const wsUrl = `${proto}//${window.location.host}?type=admin&token=${encodeURIComponent(token)}`;
 
-      wsBadge.textContent = 'WS: Connecting...';
+      wsBadge.textContent = 'WS: Подключение...';
       wsBadge.className = 'status waiting';
 
       try {
         ws = new WebSocket(wsUrl);
       } catch (e) {
-        handleWsDisconnect('Failed to open connection');
+        handleWsDisconnect('Ошибка подключения к WS');
         return;
       }
 
       ws.onopen = () => {
-        wsBadge.textContent = 'WS: Connected';
+        wsBadge.textContent = 'WS: Подключен';
         wsBadge.className = 'status online';
-        appendOutput('[*] WebSocket подключен к серверу');
+        appendOutput('[*] Связь с сервером установлена');
       };
 
       ws.onmessage = (e) => {
         try {
           const data = JSON.parse(e.data);
-          if (data.type === 'status') {
-            badge.textContent = data.deviceOnline ? 'Device Online' : 'Device Offline';
-            badge.className = 'status ' + (data.deviceOnline ? 'online' : 'offline');
-            if (data.deviceOnline) {
-              appendOutput('[+] Устройство мамы онлайн');
-            } else {
-              appendOutput('[-] Устройство мамы отключено');
-            }
+          
+          if (data.type === 'devices_list') {
+            renderDeviceSelect(data.devices);
+            appendOutput(`[*] Список устройств обновлен (в сети: ${data.devices.length})`);
           } else if (data.type === 'screenshot') {
-            screenImg.src = 'data:image/jpeg;base64,' + data.payload;
-            screenImg.style.display = 'block';
-            screenPlaceholder.style.display = 'none';
-            screenMeta.textContent = 'Обновлено: ' + new Date().toLocaleTimeString();
-            appendOutput('[📸] Скриншот успешно получен');
+            if (!selectedDeviceId || data.deviceId === selectedDeviceId) {
+              screenImg.src = 'data:image/jpeg;base64,' + data.payload;
+              screenImg.style.display = 'block';
+              screenPlaceholder.style.display = 'none';
+              screenMeta.textContent = `Обновлено (${data.deviceName || 'Устройство'}): ` + new Date().toLocaleTimeString();
+              appendOutput(`[📸] Скриншот успешно получен от «${data.deviceName || data.deviceId}»`);
+            }
           } else if (data.type === 'shell_result') {
-            appendOutput(`\n$ ${data.cmd}\n${data.output || '(нет вывода)'}\n`);
+            appendOutput(`\n[${data.deviceName || data.deviceId}] $ ${data.cmd}\n${data.output || '(нет вывода)'}\n`);
           } else if (data.type === 'session_status') {
+            const devName = data.deviceName || 'Пользователь';
             if (data.approved) {
-              showBanner('Мама РАЗРЕШИЛА удаленный доступ!', 'banner-success');
-              appendOutput('\n[!] ✅ Мама РАЗРЕШИЛА доступ.\n');
+              showBanner(`«${devName}» РАЗРЕШИЛ(А) удаленный доступ!`, 'banner-success');
+              appendOutput(`\n[!] ✅ «${devName}» РАЗРЕШИЛ(А) доступ.\n`);
             } else {
-              showBanner('Мама ОТКЛОНИЛА запрос на доступ.', 'banner-error');
-              appendOutput('\n[!] ❌ Мама ОТКЛОНИЛА доступ.\n');
+              showBanner(`«${devName}» ОТКЛОНИЛ(А) запрос на доступ.`, 'banner-error');
+              appendOutput(`\n[!] ❌ «${devName}» ОТКЛОНИЛ(А) доступ.\n`);
             }
           } else if (data.type === 'error') {
             appendOutput(`\n[!] Ошибка: ${data.message}\n`);
@@ -385,15 +509,15 @@
 
       ws.onclose = (e) => {
         if (e.code === 4001) {
-          handleWsDisconnect('Неверный токен (Unauthorized)');
-          showBanner('Ошибка авторизации: неверный токен доступа. Проверьте поле Token.', 'banner-error');
+          handleWsDisconnect('Неверный токен (401)');
+          showBanner('Ошибка авторизации: неверный токен. Проверьте поле «Токен» в шапке.', 'banner-error');
         } else {
-          handleWsDisconnect(`WS отключен (код: ${e.code})`);
+          handleWsDisconnect(`WS отключен (${e.code})`);
           reconnectTimer = setTimeout(connectWebSocket, 4000);
         }
       };
 
-      ws.onerror = (err) => {
+      ws.onerror = () => {
         handleWsDisconnect('WS Ошибка');
       };
     }
@@ -401,7 +525,7 @@
     function handleWsDisconnect(label) {
       wsBadge.textContent = label;
       wsBadge.className = 'status offline';
-      badge.textContent = 'Device Offline';
+      badge.textContent = 'Нет связи с сервером';
       badge.className = 'status offline';
     }
 
@@ -426,42 +550,59 @@
       const input = document.getElementById('cmdInput');
       const cmd = input.value.trim();
       if (!cmd) return;
+      if (!selectedDeviceId) {
+        alert('Выберите целевое устройство из списка сверху!');
+        return;
+      }
       if (!ws || ws.readyState !== WebSocket.OPEN) {
         appendOutput('[!] Ошибка: Панель не подключена к серверу');
         return;
       }
-      ws.send(JSON.stringify({ action: 'shell', cmd: cmd }));
+      ws.send(JSON.stringify({ targetDeviceId: selectedDeviceId, action: 'shell', cmd: cmd }));
       input.value = '';
     }
 
     function quickCmd(cmd) {
+      if (!selectedDeviceId) {
+        alert('Выберите целевое устройство из списка сверху!');
+        return;
+      }
       if (!ws || ws.readyState !== WebSocket.OPEN) {
         appendOutput('[!] Ошибка: Панель не подключена к серверу');
         return;
       }
-      ws.send(JSON.stringify({ action: 'shell', cmd: cmd }));
+      ws.send(JSON.stringify({ targetDeviceId: selectedDeviceId, action: 'shell', cmd: cmd }));
     }
 
     function requestSession() {
+      if (!selectedDeviceId) {
+        alert('Выберите целевое устройство из списка сверху!');
+        return;
+      }
       if (!ws || ws.readyState !== WebSocket.OPEN) {
         appendOutput('[!] Ошибка: Панель не подключена к серверу');
         return;
       }
-      ws.send(JSON.stringify({ action: 'request_prompt' }));
-      showBanner('Запрос отправлен на телефон мамы. Ожидание ответа...', 'banner-warn');
-      appendOutput('[?] Запрос сессии отправлен на устройство...');
+      const dev = currentDevices.find(d => d.id === selectedDeviceId);
+      const name = dev ? dev.name : 'устройство';
+      ws.send(JSON.stringify({ targetDeviceId: selectedDeviceId, action: 'request_prompt' }));
+      showBanner(`Запрос отправлен на «${name}». Ожидание ответа...`, 'banner-warn');
+      appendOutput(`[?] Запрос сессии отправлен на «${name}»...`);
     }
 
     function takeScreenshot() {
+      if (!selectedDeviceId) {
+        alert('Выберите целевое устройство из списка сверху!');
+        return;
+      }
       if (!ws || ws.readyState !== WebSocket.OPEN) {
         appendOutput('[!] Ошибка: Панель не подключена к серверу');
         return;
       }
-      ws.send(JSON.stringify({ action: 'screenshot' }));
+      ws.send(JSON.stringify({ targetDeviceId: selectedDeviceId, action: 'screenshot' }));
       appendOutput('[*] Запрос скриншота отправлен...');
     }
 
-    // Connect on load
     connectWebSocket();
   </script>
 </body>

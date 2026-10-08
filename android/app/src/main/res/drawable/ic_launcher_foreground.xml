@@ -1,13 +1,69 @@
-<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- Glowing Hexagon / Shield Backdrop -->
+    <path
+        android:fillColor="#1E293B"
+        android:pathData="M54,16 L84,33 L84,69 L54,88 L24,69 L24,33 Z" />
+
+    <!-- Outer Tech Ring -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M54,16 L84,33 L84,69 L54,88 L24,69 L24,33 Z" />
+
+    <!-- Smartphone Body -->
+    <path
+        android:fillColor="#0F172A"
+        android:strokeColor="#818CF8"
+        android:strokeWidth="2.5"
+        android:pathData="M40,28 H68 A4,4 0 0 1 72,32 V72 A4,4 0 0 1 68,76 H40 A4,4 0 0 1 36,72 V32 A4,4 0 0 1 40,28 Z" />
+
+    <!-- Screen Glass -->
+    <path
+        android:fillColor="#1E1B4B"
+        android:pathData="M39,34 H69 V68 H39 Z" />
+
+    <!-- Speaker Bar -->
+    <path
+        android:fillColor="#94A3B8"
+        android:pathData="M50,30.5 H58 V31.5 H50 Z" />
+
+    <!-- Heart Symbol (Care / Mama) -->
+    <path
+        android:fillColor="#F43F5E"
+        android:pathData="M54,47 C52,43 45,42 45,48 C45,53 54,58 54,58 C54,58 63,53 63,48 C63,42 56,43 54,47 Z" />
+
+    <!-- Cross/Wrench Assist Accent (Fix) -->
     <path
         android:fillColor="#38BDF8"
-        android:pathData="M54,28c-14.4,0 -26,11.6 -26,26s11.6,26 26,26 26,-11.6 26,-26 -11.6,-26 -26,-26zM54,36c9.9,0 18,8.1 18,18s-8.1,18 -18,18 -18,-8.1 -18,-18 8.1,-18 18,-18z" />
+        android:pathData="M52.5,58 H55.5 V64 H52.5 Z" />
     <path
-        android:fillColor="#F8FAFC"
-        android:pathData="M48,50h12v4h-12zM48,58h8v4h-8z" />
+        android:fillColor="#38BDF8"
+        android:pathData="M49.5,61 H58.5 V62.5 H49.5 Z" />
+
+    <!-- Connection Waves / Signal -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#34D399"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M31,46 A14,14 0 0 1 31,38" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#34D399"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M77,46 A14,14 0 0 0 77,38" />
+
+    <!-- Lightning / Pulse Dot -->
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M54,71.5 A1.5,1.5 0 1 0 54,74.5 A1.5,1.5 0 1 0 54,71.5 Z" />
 </vector>

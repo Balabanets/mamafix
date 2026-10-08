@@ -2,9 +2,9 @@
     <color name="primary">#0288D1</color>
     <color name="primary_dark">#01579B</color>
     <color name="accent">#00BCD4</color>
-    <color name="background">#121212</color>
-    <color name="surface">#1E1E1E</color>
+    <color name="background">#0F172A</color>
+    <color name="surface">#1E293B</color>
     <color name="text_primary">#FFFFFF</color>
-    <color name="text_secondary">#B0BEC5</color>
-    <color name="ic_launcher_background">#0288D1</color>
+    <color name="text_secondary">#94A3B8</color>
+    <color name="ic_launcher_background">#0F172A</color>
 </resources>

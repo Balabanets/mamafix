@@ -7,7 +7,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.PowerManager
 import android.provider.Settings
 import android.view.View
 import android.widget.Button
@@ -17,31 +16,29 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import rikka.shizuku.Shizuku
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var tvShizukuStatus: TextView
-    private lateinit var tvServiceStatus: TextView
+    private lateinit var etDeviceName: EditText
+    private lateinit var tvDeviceId: TextView
+    private lateinit var tvAdbStatus: TextView
+    private lateinit var btnOpenDevSettings: Button
+    private lateinit var etPairPort: EditText
+    private lateinit var etPairCode: EditText
+    private lateinit var btnPairAdb: Button
+    private lateinit var etConnectPort: EditText
+    private lateinit var btnConnectAdb: Button
     private lateinit var tvOverlayStatus: TextView
-    private lateinit var btnRequestShizuku: Button
     private lateinit var btnRequestOverlay: Button
+    private lateinit var tvServiceStatus: TextView
     private lateinit var btnToggleService: Button
-    private lateinit var btnSaveSettings: Button
     private lateinit var etServerUrl: EditText
     private lateinit var etAuthToken: EditText
-
-    private val shizukuPermissionListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
-        updateStatus()
-        if (grantResult == PackageManager.PERMISSION_GRANTED) {
-            Toast.makeText(this, "Shizuku доступ разрешен!", Toast.LENGTH_SHORT).show()
-        } else {
-            Toast.makeText(this, "Shizuku доступ отклонен", Toast.LENGTH_SHORT).show()
-        }
-    }
+    private lateinit var btnSaveSettings: Button
 
     companion object {
-        private const val SHIZUKU_PERMISSION_CODE = 1001
         private const val NOTIFICATION_PERMISSION_CODE = 1002
     }
 
@@ -49,21 +46,42 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        tvShizukuStatus = findViewById(R.id.tvShizukuStatus)
-        tvServiceStatus = findViewById(R.id.tvServiceStatus)
+        AdbManager.init(this)
+
+        etDeviceName = findViewById(R.id.etDeviceName)
+        tvDeviceId = findViewById(R.id.tvDeviceId)
+        tvAdbStatus = findViewById(R.id.tvAdbStatus)
+        btnOpenDevSettings = findViewById(R.id.btnOpenDevSettings)
+        etPairPort = findViewById(R.id.etPairPort)
+        etPairCode = findViewById(R.id.etPairCode)
+        btnPairAdb = findViewById(R.id.btnPairAdb)
+        etConnectPort = findViewById(R.id.etConnectPort)
+        btnConnectAdb = findViewById(R.id.btnConnectAdb)
         tvOverlayStatus = findViewById(R.id.tvOverlayStatus)
-        btnRequestShizuku = findViewById(R.id.btnRequestShizuku)
         btnRequestOverlay = findViewById(R.id.btnRequestOverlay)
+        tvServiceStatus = findViewById(R.id.tvServiceStatus)
         btnToggleService = findViewById(R.id.btnToggleService)
-        btnSaveSettings = findViewById(R.id.btnSaveSettings)
         etServerUrl = findViewById(R.id.etServerUrl)
         etAuthToken = findViewById(R.id.etAuthToken)
+        btnSaveSettings = findViewById(R.id.btnSaveSettings)
 
         loadSettings()
         requestNotificationPermission()
 
-        btnRequestShizuku.setOnClickListener {
-            requestShizukuPermission()
+        btnOpenDevSettings.setOnClickListener {
+            try {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+            } catch (e: Exception) {
+                Toast.makeText(this, "Не удалось открыть настройки разработчика", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        btnPairAdb.setOnClickListener {
+            handlePairing()
+        }
+
+        btnConnectAdb.setOnClickListener {
+            handleConnect()
         }
 
         btnRequestOverlay.setOnClickListener {
@@ -81,12 +99,6 @@ class MainActivity : AppCompatActivity() {
         btnSaveSettings.setOnClickListener {
             saveSettings()
         }
-
-        try {
-            Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
-        } catch (e: Exception) {
-            // Shizuku provider may not be ready yet
-        }
     }
 
     override fun onResume() {
@@ -94,25 +106,27 @@ class MainActivity : AppCompatActivity() {
         updateStatus()
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        try {
-            Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
-        } catch (e: Exception) {}
-    }
-
     private fun loadSettings() {
         val prefs = getSharedPreferences(RemoteService.PREFS_NAME, Context.MODE_PRIVATE)
+        etDeviceName.setText(RemoteService.getDeviceName(this))
+        tvDeviceId.text = "ID устройства: ${RemoteService.getDeviceId(this)}"
         etServerUrl.setText(prefs.getString(RemoteService.KEY_SERVER_URL, RemoteService.DEFAULT_SERVER_URL))
         etAuthToken.setText(prefs.getString(RemoteService.KEY_TOKEN, RemoteService.DEFAULT_TOKEN))
+
+        val savedPort = AdbManager.getSavedConnectPort()
+        if (savedPort > 0) {
+            etConnectPort.setText(savedPort.toString())
+        }
     }
 
     private fun saveSettings() {
         val prefs = getSharedPreferences(RemoteService.PREFS_NAME, Context.MODE_PRIVATE)
+        val name = etDeviceName.text.toString().trim()
         val url = etServerUrl.text.toString().trim()
         val token = etAuthToken.text.toString().trim()
 
         prefs.edit()
+            .putString(RemoteService.KEY_DEVICE_NAME, name)
             .putString(RemoteService.KEY_SERVER_URL, url)
             .putString(RemoteService.KEY_TOKEN, token)
             .apply()
@@ -123,7 +137,67 @@ class MainActivity : AppCompatActivity() {
             // Restart service to apply new settings
             stopService(Intent(this, RemoteService::class.java))
             startForegroundService(Intent(this, RemoteService::class.java))
-            Toast.makeText(this, "Служба перезапущена с новыми параметрами", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Служба перезапущена", Toast.LENGTH_SHORT).show()
+        }
+        updateStatus()
+    }
+
+    private fun handlePairing() {
+        val portStr = etPairPort.text.toString().trim()
+        val code = etPairCode.text.toString().trim()
+
+        val port = portStr.toIntOrNull()
+        if (port == null || port !in 1024..65535) {
+            Toast.makeText(this, "Укажите корректный порт сопряжения (напр. 38192)", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (code.length != 6) {
+            Toast.makeText(this, "Код сопряжения должен состоять из 6 цифр", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        btnPairAdb.isEnabled = false
+        btnPairAdb.text = "Выполняется сопряжение..."
+
+        lifecycleScope.launch {
+            val res = AdbManager.pair(port, code)
+            btnPairAdb.isEnabled = true
+            btnPairAdb.text = "Выполнить сопряжение (Pair)"
+
+            if (res.isSuccess) {
+                Toast.makeText(this@MainActivity, "Сопряжение успешно выполнено!", Toast.LENGTH_LONG).show()
+                updateStatus()
+            } else {
+                val err = res.exceptionOrNull()?.message ?: "Ошибка"
+                Toast.makeText(this@MainActivity, "Ошибка сопряжения: $err", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun handleConnect() {
+        val portStr = etConnectPort.text.toString().trim()
+        val port = portStr.toIntOrNull()
+        if (port == null || port !in 1024..65535) {
+            Toast.makeText(this, "Укажите корректный порт подключения", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        btnConnectAdb.isEnabled = false
+        btnConnectAdb.text = "Подключение..."
+
+        lifecycleScope.launch {
+            val res = AdbManager.connect(port)
+            btnConnectAdb.isEnabled = true
+            btnConnectAdb.text = "Подключить"
+
+            if (res.isSuccess) {
+                Toast.makeText(this@MainActivity, "Успешно подключено к ADB!", Toast.LENGTH_SHORT).show()
+                updateStatus()
+            } else {
+                val err = res.exceptionOrNull()?.message ?: "Ошибка"
+                Toast.makeText(this@MainActivity, "Ошибка подключения: $err", Toast.LENGTH_LONG).show()
+                updateStatus()
+            }
         }
     }
 
@@ -152,47 +226,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun requestShizukuPermission() {
-        try {
-            if (!Shizuku.pingBinder()) {
-                Toast.makeText(this, "Shizuku не запущен на устройстве!", Toast.LENGTH_LONG).show()
-                return
-            }
-
-            if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
-                Toast.makeText(this, "Разрешение Shizuku уже предоставлено!", Toast.LENGTH_SHORT).show()
-            } else if (Shizuku.shouldShowRequestPermissionRationale()) {
-                Shizuku.requestPermission(SHIZUKU_PERMISSION_CODE)
-            } else {
-                Shizuku.requestPermission(SHIZUKU_PERMISSION_CODE)
-            }
-        } catch (e: Exception) {
-            Toast.makeText(this, "Ошибка Shizuku: ${e.message}", Toast.LENGTH_LONG).show()
-        }
-    }
-
     private fun updateStatus() {
-        // 1. Shizuku status
-        try {
-            if (Shizuku.pingBinder()) {
-                if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
-                    tvShizukuStatus.text = "Shizuku: Подключен (разрешение есть)"
-                    tvShizukuStatus.setTextColor(getColor(android.R.color.holo_green_dark))
-                    btnRequestShizuku.visibility = View.GONE
-                } else {
-                    tvShizukuStatus.text = "Shizuku: Работает, но нужно разрешение"
-                    tvShizukuStatus.setTextColor(getColor(android.R.color.holo_orange_dark))
-                    btnRequestShizuku.visibility = View.VISIBLE
-                }
-            } else {
-                tvShizukuStatus.text = "Shizuku: Не запущен в системе"
-                tvShizukuStatus.setTextColor(getColor(android.R.color.holo_red_dark))
-                btnRequestShizuku.visibility = View.VISIBLE
-            }
-        } catch (e: Exception) {
-            tvShizukuStatus.text = "Shizuku: Не доступен (${e.message})"
-            tvShizukuStatus.setTextColor(getColor(android.R.color.holo_red_dark))
-            btnRequestShizuku.visibility = View.VISIBLE
+        // 1. ADB Status
+        if (AdbManager.isConnected()) {
+            tvAdbStatus.text = "Статус ADB: Подключен (Готов к работе)"
+            tvAdbStatus.setTextColor(getColor(android.R.color.holo_green_dark))
+        } else {
+            tvAdbStatus.text = "Статус ADB: Не подключен"
+            tvAdbStatus.setTextColor(getColor(android.R.color.holo_red_dark))
         }
 
         // 2. Overlay permission
@@ -210,11 +251,13 @@ class MainActivity : AppCompatActivity() {
         if (RemoteService.isRunning) {
             tvServiceStatus.text = "Служба: Активна (работает в фоне)"
             tvServiceStatus.setTextColor(getColor(android.R.color.holo_green_dark))
-            btnToggleService.text = "Остановить службу"
+            btnToggleService.text = "Остановить фоновую службу"
+            btnToggleService.setBackgroundColor(getColor(android.R.color.holo_red_dark))
         } else {
             tvServiceStatus.text = "Служба: Остановлена"
             tvServiceStatus.setTextColor(getColor(android.R.color.darker_gray))
-            btnToggleService.text = "Запустить службу"
+            btnToggleService.text = "Запустить фоновую службу"
+            btnToggleService.setBackgroundColor(getColor(android.R.color.holo_green_dark))
         }
     }
 }
