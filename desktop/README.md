@@ -1,4 +1,4 @@
-# MamaFix Desktop для Windows (v1.0) 💻
+# MamaFix Desktop для Windows (v2.0) 💻
 
 Клиент удаленной помощи и администрирования для компьютеров Windows. Работает в единой экосистеме **MamaFix** вместе с Android-устройствами через веб-панель [https://mamafix.balabanets.uk](https://mamafix.balabanets.uk).
 
@@ -31,18 +31,11 @@
 
 ## 📥 Как запустить на компьютере
 
-### Вариант 1: Скачать .exe файл
-1. Скачайте `MamaFixDesktop.exe` из веб-панели или по прямой ссылке:
-   `https://mamafix.balabanets.uk/download/MamaFixDesktop.exe`
-2. Запустите файл на компьютере.
-3. Компьютер сразу появится в списке устройств в веб-панели и CLI!
-4. Нажмите «Свернуть в трей» — приложение продолжит работать в фоне.
+1. В панели нажмите «Добавить устройство» и отправьте ссылку на компьютер.
+2. Скачайте программу со страницы по ссылке, запустите и введите код.
+3. Компьютер появится в списке устройств. Дальше код не нужен.
 
-### Вариант 2: Запуск в 1 команду через PowerShell
-Откройте PowerShell и вставьте команду:
-```powershell
-irm https://mamafix.balabanets.uk/download/MamaFixDesktop.exe -OutFile "$env:TEMP\MamaFixDesktop.exe"; & "$env:TEMP\MamaFixDesktop.exe"
-```
+В окне «Добавить устройство» есть и готовая команда PowerShell, которая скачивает программу и сразу подключает её.
 
 ---
 
@@ -56,7 +49,7 @@ build.bat
 ```
 Либо вручную из PowerShell:
 ```powershell
-& "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /out:"MamaFixDesktop.exe" /optimize+ /r:System.dll,System.Core.dll,System.Windows.Forms.dll,System.Drawing.dll,System.Web.Extensions.dll src\Program.cs
+& "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /out:"MamaFixDesktop.exe" /optimize+ /r:System.dll,System.Core.dll,System.Windows.Forms.dll,System.Drawing.dll,System.Web.Extensions.dll,System.Security.dll src\Program.cs
 ```
 
 ---
@@ -69,7 +62,7 @@ build.bat
 ```json
 {
   "ServerUrl": "wss://mamafix.balabanets.uk",
-  "AuthToken": "REDACTED_OLD_TOKEN",
+  "ProtectedKey": "ключ этого компьютера, зашифрован Windows для текущего пользователя",
   "DeviceId": "win_xxxxxxxxxxxx",
   "DeviceName": "DESKTOP-NAME",
   "AutoStart": false,

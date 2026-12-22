@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -6,9 +6,11 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Net;
 using System.Net.WebSockets;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -21,7 +23,8 @@ namespace MamaFixDesktop
     public class Config
     {
         public string ServerUrl { get; set; }
-        public string AuthToken { get; set; }
+        // Личный ключ этого компьютера, зашифрованный средствами Windows для текущего пользователя
+        public string ProtectedKey { get; set; }
         public string DeviceId { get; set; }
         public string DeviceName { get; set; }
         public bool AutoStart { get; set; }
@@ -30,7 +33,7 @@ namespace MamaFixDesktop
         public Config()
         {
             ServerUrl = "wss://mamafix.balabanets.uk";
-            AuthToken = "REDACTED_OLD_TOKEN";
+            ProtectedKey = "";
             DeviceId = "";
             DeviceName = Environment.MachineName;
             AutoStart = false;
@@ -64,6 +67,9 @@ namespace MamaFixDesktop
                             cfg.DeviceId = GenerateOrGetDeviceId();
                         if (string.IsNullOrEmpty(cfg.DeviceName))
                             cfg.DeviceName = Environment.MachineName;
+                        // Версии до 2.0 хранили в этом файле общий токен: перезаписываем файл без него
+                        if (json.Contains("\"AuthToken\""))
+                            Save(cfg);
                         return cfg;
                     }
                 }
@@ -94,6 +100,28 @@ namespace MamaFixDesktop
             {
                 Trace.WriteLine("Config save error: " + ex.Message);
             }
+        }
+
+        public static string GetDeviceKey(Config cfg)
+        {
+            if (string.IsNullOrEmpty(cfg.ProtectedKey)) return null;
+            try
+            {
+                byte[] data = ProtectedData.Unprotect(Convert.FromBase64String(cfg.ProtectedKey), null, DataProtectionScope.CurrentUser);
+                return Encoding.UTF8.GetString(data);
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine("Device key error: " + ex.GetType().Name);
+                return null;
+            }
+        }
+
+        public static void SetDeviceKey(Config cfg, string key)
+        {
+            byte[] data = ProtectedData.Protect(Encoding.UTF8.GetBytes(key), null, DataProtectionScope.CurrentUser);
+            cfg.ProtectedKey = Convert.ToBase64String(data);
+            Save(cfg);
         }
 
         private static string GenerateOrGetDeviceId()
@@ -212,27 +240,120 @@ namespace MamaFixDesktop
             catch { }
         }
 
+        /// <summary>Подключает компьютер по одноразовому коду. Возвращает текст ошибки или null.</summary>
+        public async Task<string> EnrollAsync(string rawCode)
+        {
+            StringBuilder code = new StringBuilder();
+            foreach (char c in (rawCode ?? "").ToUpperInvariant())
+            {
+                if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) code.Append(c);
+            }
+            if (code.Length != 10) return "В коде должно быть 10 символов.";
+
+            string json = _serializer.Serialize(new Dictionary<string, object>
+            {
+                { "code", code.ToString() },
+                { "id", _config.DeviceId },
+                { "name", _config.DeviceName },
+                { "model", OsName() },
+                { "os", "Windows" }
+            });
+
+            string answer = "";
+            try
+            {
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(Host("https") + "/api/enroll");
+                req.Method = "POST";
+                req.ContentType = "application/json";
+                req.Timeout = 30000;
+                byte[] body = Encoding.UTF8.GetBytes(json);
+                using (Stream stream = await req.GetRequestStreamAsync())
+                {
+                    await stream.WriteAsync(body, 0, body.Length);
+                }
+                using (WebResponse res = await req.GetResponseAsync())
+                {
+                    answer = ReadAll(res);
+                }
+            }
+            catch (WebException ex)
+            {
+                if (ex.Response == null) return "Нет связи с сервером. Проверьте интернет и повторите.";
+                answer = ReadAll(ex.Response);
+            }
+
+            Dictionary<string, object> data = null;
+            try { data = _serializer.Deserialize<Dictionary<string, object>>(answer); } catch { }
+            if (data != null && data.ContainsKey("deviceKey"))
+            {
+                ConfigManager.SetDeviceKey(_config, data["deviceKey"].ToString());
+                Stop();
+                Start();
+                return null;
+            }
+            return data != null && data.ContainsKey("error") ? data["error"].ToString() : "Сервер не принял код.";
+        }
+
+        private static string ReadAll(WebResponse response)
+        {
+            using (StreamReader reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
+            {
+                return reader.ReadToEnd();
+            }
+        }
+
+        // Схему задаём сами: ключ не должен уходить по незашифрованному соединению
+        private string Host(string scheme)
+        {
+            string url = _config.ServerUrl ?? "";
+            int i = url.IndexOf("://", StringComparison.Ordinal);
+            if (i >= 0) url = url.Substring(i + 3);
+            return scheme + "://" + url.Split('/', '?')[0];
+        }
+
+        private static string OsName()
+        {
+            return "Windows (" + Environment.OSVersion.VersionString + ")";
+        }
+
+        private static bool IsRejected(Exception ex)
+        {
+            for (Exception e = ex; e != null; e = e.InnerException)
+            {
+                WebException web = e as WebException;
+                HttpWebResponse res = web != null ? web.Response as HttpWebResponse : null;
+                if (res != null) return res.StatusCode == HttpStatusCode.Unauthorized;
+            }
+            return false;
+        }
+
         private async Task ConnectLoop(CancellationToken token)
         {
             while (!token.IsCancellationRequested && _isRunning)
             {
+                int retryMs = 5000;
+                string key = ConfigManager.GetDeviceKey(_config);
+                if (key == null)
+                {
+                    SetStatus("Введите код подключения", Color.FromArgb(210, 153, 34));
+                    return;
+                }
+
                 try
                 {
                     _ws = new ClientWebSocket();
-                    string osName = "Windows (" + Environment.OSVersion.VersionString + ")";
-                    string url = string.Format(
-                        "{0}/?type=device&token={1}&id={2}&name={3}&model={4}&verCode=100&verName=1.0&adbReady=true&accessibilityReady=true&os=Windows",
-                        _config.ServerUrl.TrimEnd('/'),
-                        Uri.EscapeDataString(_config.AuthToken),
-                        Uri.EscapeDataString(_config.DeviceId),
-                        Uri.EscapeDataString(_config.DeviceName),
-                        Uri.EscapeDataString(osName)
-                    );
+                    // Ключ и сведения идут в заголовках: адреса запросов попадают в журналы
+                    _ws.Options.SetRequestHeader("Authorization", "Bearer " + key);
+                    _ws.Options.SetRequestHeader("X-Device-Id", _config.DeviceId);
+                    _ws.Options.SetRequestHeader("X-Device-Name", Uri.EscapeDataString(_config.DeviceName));
+                    _ws.Options.SetRequestHeader("X-Device-Model", Uri.EscapeDataString(OsName()));
+                    _ws.Options.SetRequestHeader("X-App-Version-Code", "200");
+                    _ws.Options.SetRequestHeader("X-App-Version", "2.0");
 
                     Log("Подключение к " + _config.ServerUrl + "...");
                     SetStatus("Подключение...", Color.FromArgb(210, 153, 34));
 
-                    await _ws.ConnectAsync(new Uri(url), token);
+                    await _ws.ConnectAsync(new Uri(Host("wss") + "/"), token);
 
                     Log("✅ Успешно подключено к серверу MamaFix!");
                     SetStatus("В сети (Подключено)", Color.FromArgb(46, 160, 67));
@@ -249,8 +370,17 @@ namespace MamaFixDesktop
                 }
                 catch (Exception ex)
                 {
-                    Log("Ошибка соединения: " + ex.Message);
-                    SetStatus("Отключено (Повтор через 5с...)", Color.FromArgb(248, 81, 73));
+                    if (IsRejected(ex))
+                    {
+                        retryMs = 10 * 60 * 1000;
+                        Log("Доступ этого компьютера отключён. Попросите новую ссылку.");
+                        SetStatus("Нужен новый код", Color.FromArgb(248, 81, 73));
+                    }
+                    else if (_isRunning)
+                    {
+                        Log("Ошибка соединения: " + ex.Message);
+                        SetStatus("Отключено (Повтор через 5с...)", Color.FromArgb(248, 81, 73));
+                    }
                 }
                 finally
                 {
@@ -259,7 +389,7 @@ namespace MamaFixDesktop
 
                 if (_isRunning && !token.IsCancellationRequested)
                 {
-                    await Task.Delay(5000, token);
+                    try { await Task.Delay(retryMs, token); } catch (OperationCanceledException) { return; }
                 }
             }
         }
@@ -673,6 +803,8 @@ namespace MamaFixDesktop
         private ContextMenuStrip _trayMenu;
         private Label _lblStatus;
         private TextBox _txtName;
+        private TextBox _txtCode;
+        private readonly string _startCode;
         private TextBox _txtLogs;
         private CheckBox _chkAutoStart;
         private CheckBox _chkPrompt;
@@ -680,9 +812,10 @@ namespace MamaFixDesktop
 
         private readonly bool _startMinimized;
 
-        public MainForm(bool startMinimized = false)
+        public MainForm(bool startMinimized = false, string startCode = null)
         {
-            _startMinimized = startMinimized;
+            _startMinimized = startMinimized && string.IsNullOrEmpty(startCode);
+            _startCode = startCode;
             _config = ConfigManager.Load();
             _client = new WsClient(_config);
 
@@ -697,6 +830,11 @@ namespace MamaFixDesktop
         {
             base.OnLoad(e);
             _client.Start();
+            if (!string.IsNullOrEmpty(_startCode))
+            {
+                _txtCode.Text = _startCode;
+                EnrollFromForm();
+            }
             if (_startMinimized)
             {
                 this.WindowState = FormWindowState.Minimized;
@@ -704,10 +842,24 @@ namespace MamaFixDesktop
             }
         }
 
+        private async void EnrollFromForm()
+        {
+            string error = await _client.EnrollAsync(_txtCode.Text);
+            if (error == null)
+            {
+                _txtCode.Text = "";
+                AppendLog("Компьютер подключён.");
+            }
+            else
+            {
+                MessageBox.Show(this, error, "MamaFix", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
         private void InitializeComponent()
         {
-            this.Text = "MamaFix Desktop v1.0 — Удаленный помощник";
-            this.Size = new Size(540, 640);
+            this.Text = "MamaFix Desktop v2.0 — Удаленный помощник";
+            this.Size = new Size(540, 735);
             this.StartPosition = FormStartPosition.CenterScreen;
             this.FormBorderStyle = FormBorderStyle.FixedSingle;
             this.MaximizeBox = false;
@@ -874,6 +1026,47 @@ namespace MamaFixDesktop
             pnlBody.Controls.Add(pnlSettings);
             y += 95;
 
+            // Код подключения
+            Panel pnlCode = new Panel
+            {
+                Location = new Point(16, y),
+                Size = new Size(492, 85),
+                BackColor = Color.FromArgb(22, 27, 34),
+                BorderStyle = BorderStyle.FixedSingle
+            };
+            pnlCode.Controls.Add(new Label
+            {
+                Text = "Код подключения из ссылки-приглашения:",
+                ForeColor = Color.FromArgb(139, 148, 158),
+                Location = new Point(14, 10),
+                AutoSize = true
+            });
+            _txtCode = new TextBox
+            {
+                Location = new Point(14, 36),
+                Size = new Size(330, 26),
+                MaxLength = 14,
+                CharacterCasing = CharacterCasing.Upper,
+                BackColor = Color.FromArgb(13, 17, 23),
+                ForeColor = Color.White,
+                BorderStyle = BorderStyle.FixedSingle
+            };
+            pnlCode.Controls.Add(_txtCode);
+            Button btnEnroll = new Button
+            {
+                Text = "Подключить",
+                Location = new Point(354, 35),
+                Size = new Size(122, 28),
+                BackColor = Color.FromArgb(31, 111, 235),
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat
+            };
+            btnEnroll.FlatAppearance.BorderSize = 0;
+            btnEnroll.Click += (s, e) => EnrollFromForm();
+            pnlCode.Controls.Add(btnEnroll);
+            pnlBody.Controls.Add(pnlCode);
+            y += 95;
+
             // Options Checkboxes
             _chkAutoStart = new CheckBox
             {
@@ -969,7 +1162,7 @@ namespace MamaFixDesktop
 
             _trayIcon = new NotifyIcon
             {
-                Text = "MamaFix Desktop v1.0",
+                Text = "MamaFix Desktop v2.0",
                 ContextMenuStrip = _trayMenu,
                 Visible = true
             };
@@ -1093,11 +1286,21 @@ namespace MamaFixDesktop
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
+            // Старые версии Windows по умолчанию не включают TLS 1.2
+            ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
+
             bool startMinimized = false;
+            string startCode = null;
             if (args != null)
             {
-                foreach (string arg in args)
+                for (int i = 0; i < args.Length; i++)
                 {
+                    string arg = args[i];
+                    if (arg.Equals("--code", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                    {
+                        startCode = args[++i];
+                        continue;
+                    }
                     if (arg.Equals("--tray", StringComparison.OrdinalIgnoreCase) ||
                         arg.Equals("--minimized", StringComparison.OrdinalIgnoreCase) ||
                         arg.Equals("/tray", StringComparison.OrdinalIgnoreCase))
@@ -1107,7 +1310,7 @@ namespace MamaFixDesktop
                 }
             }
 
-            Application.Run(new MainForm(startMinimized));
+            Application.Run(new MainForm(startMinimized, startCode));
         }
     }
 }

@@ -1,42 +1,232 @@
 import express from 'express';
 import { createServer } from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
+import QRCode from 'qrcode';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
+import {
+  AuthStore, RateLimiter, SESSION_TTL_MS, newDeviceKey, normalizeCode, readJson, safeEqualHex, sha256, writeJsonAtomic
+} from './auth.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = process.env.PORT || 3000;
-const AUTH_TOKEN = process.env.AUTH_TOKEN || "REDACTED_OLD_TOKEN";
-const FLEET_FILE = path.join(__dirname, 'devices.json');
+const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://mamafix.balabanets.uk').replace(/\/$/, '');
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const DOWNLOAD_DIR = process.env.DOWNLOAD_DIR || path.join(__dirname, 'downloads');
+const VIEWS_DIR = path.join(__dirname, 'views');
+const FLEET_FILE = path.join(DATA_DIR, 'devices.json');
+const SESSION_COOKIE = '__Host-mamafix';
+
+// Приложения, которые можно скачать. Отдаются только после входа, по приглашению или устройству со своим ключом.
+const DOWNLOADS = {
+  'mamafix.apk': 'application/vnd.android.package-archive',
+  'MamaFixDesktop.exe': 'application/octet-stream'
+};
 
 const CURRENT_VERSION = {
-  versionCode: 8,
-  versionName: "2.6",
-  apkUrl: "https://mamafix.balabanets.uk/download/mamafix.apk",
-  desktopUrl: "https://mamafix.balabanets.uk/download/MamaFixDesktop.exe",
-  updatedAt: Date.now()
+  versionCode: 9,
+  versionName: '3.0'
 };
+
+const auth = new AuthStore(DATA_DIR);
+const loginLimiter = new RateLimiter(5, 15 * 60 * 1000);
+const inviteLimiter = new RateLimiter(20, 15 * 60 * 1000);
 
 const app = express();
 const server = createServer(app);
-const wss = new WebSocketServer({ server });
+const wss = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 * 1024 });
 
-app.use(express.json());
-
-// Disable caching for index.html to guarantee instant updates in browser
+app.disable('x-powered-by');
 app.use((req, res, next) => {
-  if (req.path === '/' || req.path === '/index.html') {
-    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-    res.set('Pragma', 'no-cache');
-    res.set('Expires', '0');
-  }
+  res.set({
+    'Cache-Control': 'no-store',
+    'Content-Security-Policy':
+      "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
+      "img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    'Referrer-Policy': 'no-referrer',
+    'Strict-Transport-Security': 'max-age=31536000',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'X-Robots-Tag': 'noindex, nofollow'
+  });
   next();
 });
+app.use(express.json({ limit: '10kb' }));
 
-app.use(express.static(path.join(__dirname, 'public')));
+// Порт открыт только для cloudflared на этой же машине, поэтому адрес берём из его заголовка
+const clientIp = (req) => {
+  const ip = req.headers['cf-connecting-ip'] || req.socket.remoteAddress || '';
+  return String(ip).replace(/[^0-9a-fA-F:.]/g, '').slice(0, 45);
+};
+
+// Имена приходят с устройств и показываются в панели: убираем всё, что может стать разметкой
+function cleanText(value, max = 60) {
+  return String(value ?? '').replace(/[\u0000-\u001f\u007f<>"'`&\\]/g, '').trim().slice(0, max);
+}
+
+const validDeviceId = (id) => typeof id === 'string' && /^[A-Za-z0-9_-]{4,64}$/.test(id);
+
+function headerText(req, name, max = 60) {
+  try {
+    return cleanText(decodeURIComponent(String(req.headers[name] || '')), max);
+  } catch (_) {
+    return '';
+  }
+}
+
+function sessionOf(req) {
+  for (const part of String(req.headers.cookie || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === SESSION_COOKIE) return auth.sessionId(part.slice(i + 1).trim());
+  }
+  return null;
+}
+
+// Чужой сайт не должен отправлять запросы от имени вошедшего администратора
+function sameOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try {
+    return new URL(origin).host === req.headers.host;
+  } catch (_) {
+    return false;
+  }
+}
+
+function deviceOf(req) {
+  const id = req.headers['x-device-id'];
+  const header = String(req.headers.authorization || '');
+  if (!validDeviceId(id) || !header.toLowerCase().startsWith('bearer ')) return null;
+  const dev = fleet.get(id);
+  return dev && dev.keyHash && safeEqualHex(sha256(header.slice(7).trim()), dev.keyHash) ? dev : null;
+}
+
+function requireAdmin(req, res, next) {
+  const id = sessionOf(req);
+  if (!id || !sameOrigin(req)) return res.status(401).json({ error: 'Нужен вход' });
+  req.sessionId = id;
+  next();
+}
+
+const setSessionCookie = (res, value, maxAgeMs) =>
+  res.set('Set-Cookie', `${SESSION_COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${Math.floor(maxAgeMs / 1000)}`);
+
+function sendDownload(res, name) {
+  const type = Object.hasOwn(DOWNLOADS, name) ? DOWNLOADS[name] : null;
+  const file = type && path.join(DOWNLOAD_DIR, name);
+  if (!file || !fs.existsSync(file)) return res.status(404).send('Файл не найден');
+  res.set({ 'Content-Type': type, 'Content-Disposition': `attachment; filename="${name}"` });
+  fs.createReadStream(file).pipe(res);
+}
+
+/* ─── Вход администратора ─── */
+
+app.get(['/', '/index.html'], (req, res) => {
+  res.sendFile(path.join(VIEWS_DIR, sessionOf(req) ? 'panel.html' : 'login.html'), { cacheControl: false });
+});
+
+app.post('/api/login', async (req, res) => {
+  if (!sameOrigin(req)) return res.status(403).json({ error: 'Запрос с чужого сайта' });
+  const ip = clientIp(req);
+  if (loginLimiter.blocked(ip)) {
+    return res.status(429).json({ error: 'Слишком много попыток. Подождите 15 минут.' });
+  }
+  if (!auth.admin()) return res.status(503).json({ error: 'Пароль ещё не задан. Задайте его на сервере.' });
+  const ok = await auth.checkPassword(req.body?.password);
+  if (ok === null) return res.status(429).json({ error: 'Сервер занят. Повторите через несколько секунд.' });
+  if (!ok) {
+    loginLimiter.fail(ip);
+    console.warn('[!] Неверный пароль панели');
+    return res.status(401).json({ error: 'Неверный пароль' });
+  }
+  loginLimiter.reset(ip);
+  setSessionCookie(res, auth.createSession(), SESSION_TTL_MS);
+  console.log('[+] Вход в панель');
+  res.json({ ok: true });
+});
+
+app.get('/api/session', requireAdmin, (req, res) => res.json({ ok: true }));
+
+app.post('/api/logout', requireAdmin, (req, res) => {
+  if (req.body?.everywhere) auth.dropAllSessions();
+  else auth.dropSession(req.sessionId);
+  closeStaleAdmins();
+  setSessionCookie(res, '', 0);
+  res.json({ ok: true });
+});
+
+/* ─── Подключение новых устройств по одноразовому приглашению ─── */
+
+app.post('/api/invites', requireAdmin, async (req, res, next) => {
+  try {
+    const { code, expiresAt } = auth.createInvite();
+    const url = `${PUBLIC_URL}/i/${code}`;
+    const qr = await QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+    res.json({ code, url, expiresAt, qr: `data:image/svg+xml;base64,${Buffer.from(qr).toString('base64')}` });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.delete('/api/invites', requireAdmin, (req, res) => {
+  auth.dropAllInvites();
+  res.json({ ok: true });
+});
+
+function requireInvite(req, res, next) {
+  const ip = clientIp(req);
+  if (inviteLimiter.blocked(ip)) return res.status(429).send('Слишком много попыток. Подождите 15 минут.');
+  if (!auth.inviteValid(req.params.code)) {
+    inviteLimiter.fail(ip);
+    return res.status(404).sendFile(path.join(VIEWS_DIR, 'invite-expired.html'), { cacheControl: false });
+  }
+  next();
+}
+
+const inviteView = fs.readFileSync(path.join(VIEWS_DIR, 'invite.html'), 'utf-8');
+app.get('/i/:code', requireInvite, (req, res) => {
+  // После normalizeCode остаются только латинские буквы и цифры
+  res.type('html').send(inviteView.replaceAll('{{CODE}}', normalizeCode(req.params.code)));
+});
+app.get('/i/:code/:file', requireInvite, (req, res) => sendDownload(res, req.params.file));
+
+app.post('/api/enroll', (req, res) => {
+  const ip = clientIp(req);
+  if (inviteLimiter.blocked(ip)) {
+    return res.status(429).json({ error: 'Слишком много попыток. Подождите 15 минут.' });
+  }
+  const { code, id, name, model, os } = req.body || {};
+  if (!validDeviceId(id)) return res.status(400).json({ error: 'Неверный идентификатор устройства' });
+  if (!auth.consumeInvite(code)) {
+    inviteLimiter.fail(ip);
+    return res.status(403).json({ error: 'Код не подходит или уже использован. Попросите новую ссылку.' });
+  }
+
+  const { key, keyHash } = newDeviceKey();
+  const now = Date.now();
+  const known = fleet.get(id);
+  const dev = known || { id, firstSeen: now, notes: '' };
+  if (!dev.customRenamed) dev.name = cleanText(name) || 'Устройство';
+  dev.model = cleanText(model) || dev.model || 'Неизвестная модель';
+  dev.os = os === 'Windows' ? 'Windows' : 'Android';
+  dev.lastSeen = now;
+  dev.keyHash = keyHash;
+  fleet.set(id, dev);
+  saveFleet();
+  activeDeviceSockets.get(id)?.close(4001, 'Key replaced');
+  console.log(`[+] Устройство подключено по приглашению: "${dev.name}" (${id})`);
+  notifyAdmins({ type: 'new_device_discovered', device: publicDevice(dev) });
+  notifyAdmins(getDevicesListPayload());
+  res.json({ deviceKey: key, name: dev.name });
+});
+
+app.get('/download/:file', (req, res) => {
+  if (!sessionOf(req) && !deviceOf(req)) return res.status(401).send('Нужен вход');
+  sendDownload(res, req.params.file);
+});
 
 // Set of connected admin sockets
 const adminSockets = new Set();
@@ -48,30 +238,28 @@ const activeDeviceSockets = new Map();
 const fleet = new Map();
 
 function loadFleet() {
-  try {
-    if (fs.existsSync(FLEET_FILE)) {
-      const data = JSON.parse(fs.readFileSync(FLEET_FILE, 'utf-8'));
-      if (Array.isArray(data)) {
-        for (const item of data) {
-          if (item && item.id) {
-            fleet.set(item.id, item);
-          }
-        }
-      }
-      console.log(`[*] Loaded ${fleet.size} devices from persistent fleet file (${FLEET_FILE})`);
-    }
-  } catch (err) {
-    console.error('[!] Error loading fleet file:', err.message);
+  const data = readJson(FLEET_FILE, []);
+  for (const item of Array.isArray(data) ? data : []) {
+    if (!item || !validDeviceId(item.id)) continue;
+    item.name = cleanText(item.name) || 'Устройство';
+    item.model = cleanText(item.model);
+    item.verName = cleanText(item.verName, 20);
+    fleet.set(item.id, item);
   }
+  console.log(`[*] Устройств в списке: ${fleet.size}, из них с ключом: ${[...fleet.values()].filter((d) => d.keyHash).length}`);
 }
 
 function saveFleet() {
   try {
-    const list = Array.from(fleet.values());
-    fs.writeFileSync(FLEET_FILE, JSON.stringify(list, null, 2), 'utf-8');
+    writeJsonAtomic(FLEET_FILE, Array.from(fleet.values()));
   } catch (err) {
     console.error('[!] Error saving fleet file:', err.message);
   }
+}
+
+// Хеш ключа не покидает сервер
+function publicDevice({ keyHash, ...dev }) {
+  return { ...dev, hasKey: !!keyHash };
 }
 
 loadFleet();
@@ -91,6 +279,7 @@ function getDevicesListPayload() {
       firstSeen: dev.firstSeen || Date.now(),
       lastSeen: dev.lastSeen || Date.now(),
       isOnline,
+      hasKey: !!dev.keyHash,
       verCode: dev.verCode || 1,
       verName: dev.verName || '1.0',
       adbReady: isOnline ? (isWin ? true : !!dev.adbReady) : false,
@@ -132,41 +321,55 @@ const interval = setInterval(() => {
     ws.isAlive = false;
     ws.ping();
   });
+  closeStaleAdmins();
 }, PING_INTERVAL);
+
+function closeStaleAdmins() {
+  for (const ws of adminSockets) {
+    if (!auth.sessionAlive(ws.sessionId)) ws.close(4001, 'Session expired');
+  }
+}
 
 wss.on('close', () => {
   clearInterval(interval);
 });
 
-wss.on('connection', (ws, req) => {
+// Кто подключается, решаем до открытия соединения. Ключи передаются в заголовках, а не в адресе:
+// адреса попадают в журналы прокси. Старый общий токен больше нигде не принимается.
+server.on('upgrade', (req, socket, head) => {
+  const onSocketError = () => socket.destroy();
+  socket.on('error', onSocketError);
+
+  const device = deviceOf(req);
+  const sessionId = !device && sameOrigin(req) ? sessionOf(req) : null;
+  if (!device && !sessionId) {
+    socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    return;
+  }
+
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    socket.removeListener('error', onSocketError);
+    wss.emit('connection', ws, req, { device, sessionId });
+  });
+});
+
+wss.on('connection', (ws, req, { device, sessionId }) => {
   ws.isAlive = true;
   ws.on('pong', () => {
     ws.isAlive = true;
   });
 
-  const host = req.headers.host || 'localhost';
-  const url = new URL(req.url, `http://${host}`);
-  const clientType = url.searchParams.get('type');
-  const token = url.searchParams.get('token');
-
-  if (token !== AUTH_TOKEN) {
-    console.warn(`[!] Unauthorized connection attempt with token: ${token}`);
-    ws.close(4001, 'Unauthorized');
-    return;
-  }
-
-  if (clientType === 'device') {
-    const deviceId = url.searchParams.get('id') || `dev_${Math.random().toString(36).substring(2, 8)}`;
-    const deviceName = decodeURIComponent(url.searchParams.get('name') || 'Устройство');
-    const deviceModel = decodeURIComponent(url.searchParams.get('model') || 'Android');
-    const verCode = parseInt(url.searchParams.get('verCode')) || 1;
-    const verName = decodeURIComponent(url.searchParams.get('verName') || '1.0');
-    const osParam = url.searchParams.get('os');
-    const isWindows = (osParam && osParam.toLowerCase() === 'windows') || deviceModel.toLowerCase().includes('windows');
-    const os = isWindows ? 'Windows' : 'Android';
-    const adbReady = isWindows ? true : url.searchParams.get('adbReady') === 'true';
-    const accessibilityReady = isWindows ? true : url.searchParams.get('accessibilityReady') === 'true';
-    const remoteIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+  if (device) {
+    const deviceId = device.id;
+    const deviceName = headerText(req, 'x-device-name') || device.name;
+    const deviceModel = headerText(req, 'x-device-model') || device.model;
+    const verCode = parseInt(req.headers['x-app-version-code'], 10) || 1;
+    const verName = headerText(req, 'x-app-version', 20) || '1.0';
+    const isWindows = device.os === 'Windows';
+    const os = device.os;
+    const adbReady = isWindows ? true : req.headers['x-adb-ready'] === 'true';
+    const accessibilityReady = isWindows ? true : req.headers['x-accessibility-ready'] === 'true';
+    const remoteIp = clientIp(req);
 
     // Replace old socket if already active
     if (activeDeviceSockets.has(deviceId)) {
@@ -177,51 +380,20 @@ wss.on('connection', (ws, req) => {
       }
     }
 
-    const isNew = !fleet.has(deviceId);
-    let devRecord = fleet.get(deviceId);
-    if (!devRecord) {
-      devRecord = {
-        id: deviceId,
-        name: deviceName,
-        model: deviceModel,
-        os,
-        ip: remoteIp,
-        firstSeen: Date.now(),
-        lastSeen: Date.now(),
-        verCode,
-        verName,
-        adbReady,
-        accessibilityReady,
-        notes: ''
-      };
-      fleet.set(deviceId, devRecord);
-    } else {
-      // Update fields if changed
-      if (deviceName && deviceName !== 'Устройство' && !devRecord.customRenamed) {
-        devRecord.name = deviceName;
-      }
-      devRecord.model = deviceModel || devRecord.model;
-      devRecord.os = os;
-      devRecord.ip = remoteIp;
-      devRecord.lastSeen = Date.now();
-      devRecord.verCode = verCode;
-      devRecord.verName = verName;
-      devRecord.adbReady = adbReady;
-      devRecord.accessibilityReady = accessibilityReady;
-    }
+    const devRecord = device;
+    if (deviceName && !devRecord.customRenamed) devRecord.name = deviceName;
+    devRecord.model = deviceModel;
+    devRecord.ip = remoteIp;
+    devRecord.lastSeen = Date.now();
+    devRecord.verCode = verCode;
+    devRecord.verName = verName;
+    devRecord.adbReady = adbReady;
+    devRecord.accessibilityReady = accessibilityReady;
 
     saveFleet();
     activeDeviceSockets.set(deviceId, ws);
 
     console.log(`[+] Device connected: "${devRecord.name}" (${devRecord.model}, OS: ${os}, v${verName}, ADB: ${adbReady}, Acc: ${accessibilityReady}, ID: ${deviceId})`);
-
-    if (isNew) {
-      console.log(`[🎉] New device registered into fleet: "${devRecord.name}" (${deviceId})`);
-      notifyAdmins({
-        type: 'new_device_discovered',
-        device: devRecord
-      });
-    }
 
     notifyAdmins(getDevicesListPayload());
 
@@ -232,7 +404,6 @@ wss.on('connection', (ws, req) => {
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({
             action: 'ota_update',
-            url: CURRENT_VERSION.apkUrl,
             targetVersion: CURRENT_VERSION.versionName
           }));
         }
@@ -296,7 +467,8 @@ wss.on('connection', (ws, req) => {
       console.error(`[!] Socket error on device "${deviceId}":`, err.message);
     });
 
-  } else if (clientType === 'admin') {
+  } else {
+    ws.sessionId = sessionId;
     adminSockets.add(ws);
     console.log(`[+] Admin web client connected (total admins: ${adminSockets.size})`);
     
@@ -306,6 +478,7 @@ wss.on('connection', (ws, req) => {
     ws.on('message', (msg) => {
       try {
         const data = JSON.parse(msg.toString());
+        if (!auth.sessionAlive(sessionId)) return ws.close(4001, 'Session expired');
 
         if (data.action === 'get_devices' || data.action === 'get_fleet') {
           ws.send(JSON.stringify(getDevicesListPayload()));
@@ -314,7 +487,7 @@ wss.on('connection', (ws, req) => {
 
         if (data.action === 'rename_device') {
           const targetId = data.targetDeviceId;
-          const newName = (data.name || '').trim();
+          const newName = cleanText(data.name);
           if (targetId && newName && fleet.has(targetId)) {
             const dev = fleet.get(targetId);
             dev.name = newName;
@@ -336,8 +509,7 @@ wss.on('connection', (ws, req) => {
           const targetId = data.targetDeviceId;
           if (targetId && fleet.has(targetId)) {
             const dev = fleet.get(targetId);
-            fleet.delete(targetId);
-            saveFleet();
+            removeDevice(targetId);
             console.log(`[🗑️] Device "${targetId}" (${dev.name}) removed from fleet registry`);
             notifyAdmins(getDevicesListPayload());
           }
@@ -364,6 +536,10 @@ wss.on('connection', (ws, req) => {
             }
           }
         }
+
+        // Адрес обновления устройство знает само: чужую ссылку подсунуть нельзя
+        delete data.url;
+        if (targetDev) console.log(`[>] Команда "${cleanText(data.action, 30)}" для "${targetDev.name}"`);
 
         if (targetWs && targetWs.readyState === WebSocket.OPEN) {
           targetWs.send(JSON.stringify(data));
@@ -397,24 +573,33 @@ wss.on('connection', (ws, req) => {
       adminSockets.delete(ws);
     });
 
-  } else {
-    console.warn(`[!] Unknown client type: ${clientType}`);
-    ws.close(4002, 'Unknown client type');
   }
 });
 
+// Удаление отзывает ключ: устройство сразу отключается и без нового приглашения не вернётся
+function removeDevice(id) {
+  fleet.delete(id);
+  saveFleet();
+  const socket = activeDeviceSockets.get(id);
+  activeDeviceSockets.delete(id);
+  socket?.close(4001, 'Device removed');
+}
+
 // REST API for Fleet Management
+app.use('/api/fleet', requireAdmin);
+
 app.get('/api/fleet', (req, res) => {
   res.json(getDevicesListPayload());
 });
 
 app.post('/api/fleet/rename', (req, res) => {
-  const { id, name } = req.body || {};
+  const { id } = req.body || {};
+  const name = cleanText(req.body?.name);
   if (!id || !name || !fleet.has(id)) {
     return res.status(400).json({ error: 'Device not found or invalid name' });
   }
   const dev = fleet.get(id);
-  dev.name = name.trim();
+  dev.name = name;
   dev.customRenamed = true;
   saveFleet();
   const targetWs = activeDeviceSockets.get(id);
@@ -422,7 +607,7 @@ app.post('/api/fleet/rename', (req, res) => {
     targetWs.send(JSON.stringify({ action: 'set_device_name', name: dev.name }));
   }
   notifyAdmins(getDevicesListPayload());
-  res.json({ success: true, device: dev });
+  res.json({ success: true, device: publicDevice(dev) });
 });
 
 app.delete('/api/fleet/:id', (req, res) => {
@@ -430,36 +615,23 @@ app.delete('/api/fleet/:id', (req, res) => {
   if (!fleet.has(id)) {
     return res.status(404).json({ error: 'Device not found' });
   }
-  fleet.delete(id);
-  saveFleet();
+  removeDevice(id);
   notifyAdmins(getDevicesListPayload());
   res.json({ success: true });
 });
 
-// Version endpoint for OTA updates
-app.get('/version', (req, res) => {
-  res.json(CURRENT_VERSION);
-});
+// Признак жизни для проверки контейнера. Подробностей не отдаёт
+app.get('/health', (req, res) => res.json({ status: 'ok' }));
 
-// Health check endpoint
-app.get('/health', (req, res) => {
-  res.json({
-    status: 'ok',
-    fleetTotal: fleet.size,
-    onlineDevices: activeDeviceSockets.size,
-    devices: Array.from(fleet.values()).map(d => ({ 
-      id: d.id, 
-      name: d.name, 
-      model: d.model, 
-      verName: d.verName,
-      isOnline: activeDeviceSockets.has(d.id)
-    })),
-    serverVersion: CURRENT_VERSION,
-    adminCount: adminSockets.size,
-    uptime: process.uptime()
-  });
+app.use((req, res) => res.status(404).send('Не найдено'));
+
+app.use((err, req, res, next) => {
+  console.error('[!] Ошибка запроса:', err.message);
+  if (res.headersSent) return next(err);
+  res.status(err.status || 500).json({ error: 'Ошибка запроса' });
 });
 
 server.listen(PORT, () => {
-  console.log(`Server running on http://0.0.0.0:${PORT}`);
+  console.log(`Server running on port ${PORT}`);
+  if (!auth.admin()) console.warn('[!] Пароль панели не задан: node set-password.js');
 });

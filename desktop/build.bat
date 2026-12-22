@@ -13,7 +13,7 @@ if not exist "%CSC_PATH%" (
 )
 
 echo [*] Компиляция src\Program.cs -> MamaFixDesktop.exe ...
-"%CSC_PATH%" /nologo /target:winexe /out:"MamaFixDesktop.exe" /optimize+ /r:System.dll,System.Core.dll,System.Windows.Forms.dll,System.Drawing.dll,System.Web.Extensions.dll "src\Program.cs"
+"%CSC_PATH%" /nologo /target:winexe /out:"MamaFixDesktop.exe" /optimize+ /r:System.dll,System.Core.dll,System.Windows.Forms.dll,System.Drawing.dll,System.Web.Extensions.dll,System.Security.dll "src\Program.cs"
 
 if %ERRORLEVEL% EQU 0 (
     echo [OK] Сборка успешно завершена! Файл: MamaFixDesktop.exe

@@ -5,19 +5,33 @@
 
 ---
 
-## 🚀 Ссылки и параметры доступа
+## Доступ
 
-- **Панель управления**: [https://mamafix.balabanets.uk](https://mamafix.balabanets.uk)
-- **Скачать готовый APK**: [https://mamafix.balabanets.uk/download/mamafix.apk](https://mamafix.balabanets.uk/download/mamafix.apk)
-- **Эндпоинт версии (OTA)**: [https://mamafix.balabanets.uk/version](https://mamafix.balabanets.uk/version)
-- **Токен авторизации (по умолчанию)**: `REDACTED_OLD_TOKEN`
-- **WebSocket эндпоинт**: `wss://mamafix.balabanets.uk`
+- **Панель**: https://mamafix.balabanets.uk, вход по паролю.
+- **Новое устройство**: в панели «Добавить устройство» создаёт одноразовую ссылку на сутки. На странице по ссылке две кнопки: скачать приложение и подключить телефон.
+- **У каждого устройства свой ключ.** Удаление устройства в панели сразу отзывает его.
+
+Общего токена больше нет: ни в коде, ни в приложениях, ни в адресах запросов. На сервере в `server/data/` лежат только хеши пароля, сессий и ключей. Папка не попадает в git.
+
+Задать или сменить пароль (отменяет все открытые входы):
+
+```bash
+ssh -t linux_server docker exec -it mamafix-server node set-password.js
+```
+
+Консольный клиент спросит тот же пароль: `cd server && npm ci && node cli.js`.
+
+### Выкладка
+
+- **Сервер**: `server/` в `~/mamafix/server`, затем `docker compose -p server up -d --build`. Перед выкладкой `npm test`.
+- **Android**: сборка `./gradlew assembleRelease` на сервере. Подпись берётся из `~/.android/debug.keystore` на сервере, с другим ключом телефон не примет обновление. Файл положить в `server/downloads/mamafix.apk`, `versionCode` в `build.gradle.kts` и `CURRENT_VERSION` в `server.js` должны совпадать.
+- **Windows**: `desktop\build.bat`, файл положить в `server/downloads/MamaFixDesktop.exe`.
 
 ---
 
 ## 📱 Архитектура v2.0 (All-in-One)
 
-1. **Android-клиент (`MamaFix.apk`)**:
+1. **Android-клиент**:
    - **Единое приложение**: сторонний Shizuku **не нужен**.
    - **Встроенный ADB-клиент (`adb-kt`)**: поддерживает сопряжение по TLS 1.3 и прямое выполнение команд `adb shell` и снятие скриншотов `screencap -p`.
    - **Подписи устройств**: в приложении можно задать любое имя (например, *«Мама (S24 Ultra)»*, *«Папа (Xiaomi 13 Pro)»*).
@@ -35,7 +49,7 @@
 
 ## 🛠 Порядок настройки телефона (Samsung, Xiaomi и др.) — v2.2 Zero-Port
 
-1. Скачайте и установите **[MamaFix.apk](https://mamafix.balabanets.uk/download/mamafix.apk)**.
+1. Откройте на телефоне ссылку-приглашение из панели, установите приложение и нажмите «Подключить этот телефон».
 2. Включите **«Режим разработчика»** на телефоне (7 тапов по «Номер сборки» или «Версия ОС»).
 3. Подключитесь к Wi-Fi и включите **«Беспроводная отладка»** (Wireless debugging).
    - *Для Xiaomi дополнительно*: включите тумблер *«Отладка по USB (Настройки безопасности)»*.

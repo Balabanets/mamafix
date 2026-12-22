@@ -45,7 +45,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvAccessibilityStatus: TextView
     private lateinit var btnEnableAccessibility: Button
     private lateinit var etServerUrl: EditText
-    private lateinit var etAuthToken: EditText
+    private lateinit var tvLinkStatus: TextView
+    private lateinit var etEnrollCode: EditText
+    private lateinit var btnEnroll: Button
     private lateinit var btnSaveSettings: Button
 
     companion object {
@@ -109,7 +111,9 @@ class MainActivity : AppCompatActivity() {
         tvServiceStatus = findViewById(R.id.tvServiceStatus)
         btnToggleService = findViewById(R.id.btnToggleService)
         etServerUrl = findViewById(R.id.etServerUrl)
-        etAuthToken = findViewById(R.id.etAuthToken)
+        tvLinkStatus = findViewById(R.id.tvLinkStatus)
+        etEnrollCode = findViewById(R.id.etEnrollCode)
+        btnEnroll = findViewById(R.id.btnEnroll)
         btnSaveSettings = findViewById(R.id.btnSaveSettings)
 
         loadSettings()
@@ -124,6 +128,9 @@ class MainActivity : AppCompatActivity() {
                 startService(serviceIntent)
             }
         }
+
+        btnEnroll.setOnClickListener { handleEnroll(etEnrollCode.text.toString()) }
+        handleEnrollLink(intent)
 
         // 1-Click Auto Pairing
         btnAutoPair.setOnClickListener {
@@ -189,6 +196,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        RemoteService.onLinkChanged = { updateLinkStatus() }
         AdbMdnsManager.startDiscovery(this)
         AdbMdnsManager.addListener(mdnsListener)
         updateStatus()
@@ -196,6 +204,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        RemoteService.onLinkChanged = null
         AdbMdnsManager.removeListener(mdnsListener)
     }
 
@@ -241,6 +250,64 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleEnrollLink(intent)
+    }
+
+    /** Кнопка «Подключить этот телефон» на странице приглашения: mamafix://enroll?code=… */
+    private fun handleEnrollLink(intent: Intent?) {
+        val uri = intent?.data ?: return
+        if (intent.action != Intent.ACTION_VIEW || uri.scheme != "mamafix" || uri.host != "enroll") return
+        intent.data = null // при повороте экрана код не отправляем второй раз
+        val code = uri.getQueryParameter("code").orEmpty()
+        etEnrollCode.setText(code)
+        handleEnroll(code)
+    }
+
+    private fun handleEnroll(code: String) {
+        if (!btnEnroll.isEnabled) return
+        btnEnroll.isEnabled = false
+        btnEnroll.text = "Подключение..."
+
+        lifecycleScope.launch {
+            val res = Enrollment.enroll(this@MainActivity, code)
+            btnEnroll.isEnabled = true
+            btnEnroll.text = "Подключить"
+
+            if (res.isSuccess) {
+                etEnrollCode.setText("")
+                val service = RemoteService.instance
+                if (service != null) {
+                    service.reconnectNow()
+                } else {
+                    startForegroundService(Intent(this@MainActivity, RemoteService::class.java))
+                }
+                Toast.makeText(this@MainActivity, "Телефон подключён", Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(this@MainActivity, res.exceptionOrNull()?.message, Toast.LENGTH_LONG).show()
+            }
+            updateStatus()
+        }
+    }
+
+    private fun updateLinkStatus() {
+        val hasKey = Enrollment.deviceKey(this) != null
+        val (text, color) = when {
+            !hasKey -> "Не подключено. Нажмите кнопку на странице из ссылки или введите код." to android.R.color.holo_orange_light
+            !RemoteService.isRunning -> "Служба остановлена" to android.R.color.darker_gray
+            RemoteService.link == RemoteService.Companion.Link.ONLINE -> "На связи" to android.R.color.holo_green_light
+            RemoteService.link == RemoteService.Companion.Link.REJECTED -> "Доступ отключён. Попросите новую ссылку." to android.R.color.holo_red_light
+            else -> "Подключение к серверу..." to android.R.color.holo_orange_light
+        }
+        tvLinkStatus.text = text
+        tvLinkStatus.setTextColor(getColor(color))
+        val needCode = !hasKey || RemoteService.link == RemoteService.Companion.Link.REJECTED
+        etEnrollCode.visibility = if (needCode) View.VISIBLE else View.GONE
+        btnEnroll.visibility = if (needCode) View.VISIBLE else View.GONE
+    }
+
     private fun handleAutoConnect() {
         btnAutoConnect.isEnabled = false
         btnAutoConnect.text = "Подключение..."
@@ -265,7 +332,6 @@ class MainActivity : AppCompatActivity() {
         etDeviceName.setText(RemoteService.getDeviceName(this))
         tvDeviceId.text = "ID: ${RemoteService.getDeviceId(this)}"
         etServerUrl.setText(prefs.getString(RemoteService.KEY_SERVER_URL, RemoteService.DEFAULT_SERVER_URL))
-        etAuthToken.setText(prefs.getString(RemoteService.KEY_TOKEN, RemoteService.DEFAULT_TOKEN))
 
         val savedPort = AdbManager.getSavedConnectPort()
         if (savedPort > 0) {
@@ -277,12 +343,10 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences(RemoteService.PREFS_NAME, Context.MODE_PRIVATE)
         val name = etDeviceName.text.toString().trim()
         val url = etServerUrl.text.toString().trim()
-        val token = etAuthToken.text.toString().trim()
 
         prefs.edit()
             .putString(RemoteService.KEY_DEVICE_NAME, name)
             .putString(RemoteService.KEY_SERVER_URL, url)
-            .putString(RemoteService.KEY_TOKEN, token)
             .apply()
 
         Toast.makeText(this, "Настройки сохранены!", Toast.LENGTH_SHORT).show()
@@ -379,6 +443,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateStatus() {
+        updateLinkStatus()
+
         // 1. ADB Status
         if (AdbManager.isConnected()) {
             tvAdbStatus.text = "Статус ADB: 🟢 Подключен (Готов к работе)"

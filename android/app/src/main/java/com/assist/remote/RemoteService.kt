@@ -37,6 +37,10 @@ import java.util.concurrent.TimeUnit
 class RemoteService : Service() {
 
     private var webSocket: WebSocket? = null
+
+    // Номер текущего соединения: события от прежних соединений игнорируем
+    @Volatile
+    private var connection = 0
     private val mainHandler = Handler(Looper.getMainLooper())
     private var isDestroyed = false
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -53,16 +57,22 @@ class RemoteService : Service() {
         const val TAG = "RemoteService"
         const val PREFS_NAME = "mamafix_prefs"
         const val KEY_SERVER_URL = "server_url"
-        const val KEY_TOKEN = "auth_token"
         const val KEY_DEVICE_ID = "device_id"
         const val KEY_DEVICE_NAME = "device_name"
         const val KEY_UNATTENDED_ACCESS = "unattended_access"
         const val DEFAULT_SERVER_URL = "wss://mamafix.balabanets.uk"
-        const val DEFAULT_TOKEN = "REDACTED_OLD_TOKEN"
 
         var isSessionApproved = true
         var instance: RemoteService? = null
         var isRunning = false
+
+        /** Состояние связи с сервером для экрана приложения. */
+        enum class Link { NO_KEY, CONNECTING, ONLINE, REJECTED }
+
+        @Volatile
+        var link = Link.CONNECTING
+            private set
+        var onLinkChanged: (() -> Unit)? = null
 
         fun getDeviceId(context: Context): String {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -96,6 +106,7 @@ class RemoteService : Service() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         isSessionApproved = prefs.getBoolean(KEY_UNATTENDED_ACCESS, true)
 
+        Enrollment.dropLegacyToken(this)
         acquireWakeLock()
         registerNetworkMonitor()
 
@@ -174,79 +185,86 @@ class RemoteService : Service() {
         startForeground(1, notification)
     }
 
-    private fun getWebSocketUrl(): String {
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        var baseUrl = prefs.getString(KEY_SERVER_URL, DEFAULT_SERVER_URL)?.trim() ?: DEFAULT_SERVER_URL
-        val token = prefs.getString(KEY_TOKEN, DEFAULT_TOKEN)?.trim() ?: DEFAULT_TOKEN
-        val deviceId = getDeviceId(this)
-        val deviceName = getDeviceName(this)
-        val model = "${Build.MANUFACTURER} ${Build.MODEL}"
-        val verCode = OtaManager.getCurrentVersionCode(this)
-        val verName = OtaManager.getCurrentVersionName(this)
+    private fun setLink(value: Link) {
+        link = value
+        mainHandler.post { onLinkChanged?.invoke() }
+    }
 
-        if (!baseUrl.startsWith("ws://") && !baseUrl.startsWith("wss://")) {
-            baseUrl = if (baseUrl.startsWith("http://")) {
-                baseUrl.replaceFirst("http://", "ws://")
-            } else if (baseUrl.startsWith("https://")) {
-                baseUrl.replaceFirst("https://", "wss://")
-            } else {
-                "wss://$baseUrl"
-            }
-        }
+    // Ключ и сведения об устройстве идут в заголовках: адреса запросов попадают в журналы
+    private fun buildRequest(): Request {
+        fun enc(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+        val builder = Request.Builder()
+            .url(Enrollment.httpBase(this) + "/")
+            .header("X-Device-Name", enc(getDeviceName(this)))
+            .header("X-Device-Model", enc("${Build.MANUFACTURER} ${Build.MODEL}"))
+            .header("X-App-Version-Code", OtaManager.getCurrentVersionCode(this).toString())
+            .header("X-App-Version", enc(OtaManager.getCurrentVersionName(this)))
+            .header("X-Adb-Ready", AdbManager.isConnected().toString())
+            .header("X-Accessibility-Ready", MamaAccessibilityService.isRunning.toString())
+        return Enrollment.authorize(this, builder).build()
+    }
 
-        val separator = if (baseUrl.contains("?")) "&" else "?"
-        val encName = URLEncoder.encode(deviceName, "UTF-8")
-        val encModel = URLEncoder.encode(model, "UTF-8")
-        val encVerName = URLEncoder.encode(verName, "UTF-8")
-
-        val adbReady = AdbManager.isConnected()
-        val accessibilityReady = MamaAccessibilityService.isRunning
-        return "$baseUrl${separator}type=device&token=$token&id=$deviceId&name=$encName&model=$encModel&verCode=$verCode&verName=$encVerName&adbReady=$adbReady&accessibilityReady=$accessibilityReady"
+    /** Подключиться заново, например сразу после получения ключа. */
+    fun reconnectNow() {
+        mainHandler.post { connectWebSocket() }
     }
 
     private fun connectWebSocket() {
         if (isDestroyed) return
+        mainHandler.removeCallbacks(reconnectTask)
+
+        val current = ++connection
+        webSocket?.cancel()
+        webSocket = null
+
+        if (Enrollment.deviceKey(this) == null) {
+            setLink(Link.NO_KEY)
+            return
+        }
 
         try {
-            webSocket?.cancel()
-            val url = getWebSocketUrl()
-            Log.d(TAG, "Connecting to WebSocket: $url")
-
-            val request = Request.Builder().url(url).build()
-            webSocket = client.newWebSocket(request, object : WebSocketListener() {
+            setLink(Link.CONNECTING)
+            webSocket = client.newWebSocket(buildRequest(), object : WebSocketListener() {
                 override fun onOpen(ws: WebSocket, response: Response) {
-                    Log.i(TAG, "WebSocket connected successfully to server")
+                    if (current != connection) return
+                    Log.i(TAG, "WebSocket connected")
+                    setLink(Link.ONLINE)
                 }
 
                 override fun onMessage(ws: WebSocket, text: String) {
-                    Log.d(TAG, "Received message: $text")
-                    handleMessage(text)
+                    if (current == connection) handleMessage(text)
+                }
+
+                override fun onClosing(ws: WebSocket, code: Int, reason: String) {
+                    ws.close(1000, null)
                 }
 
                 override fun onClosed(ws: WebSocket, code: Int, reason: String) {
-                    Log.w(TAG, "WebSocket closed: $code / $reason")
-                    scheduleReconnect()
+                    if (current != connection) return
+                    Log.w(TAG, "WebSocket closed: $code")
+                    scheduleReconnect(rejected = false)
                 }
 
                 override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
-                    Log.e(TAG, "WebSocket failure: ${t.message}")
-                    scheduleReconnect()
+                    if (current != connection) return
+                    Log.e(TAG, "WebSocket failure: ${t.javaClass.simpleName} ${response?.code ?: ""}")
+                    scheduleReconnect(rejected = response?.code == 401)
                 }
             })
         } catch (e: Exception) {
-            Log.e(TAG, "Error initiating WebSocket: ${e.message}")
-            scheduleReconnect()
+            Log.e(TAG, "Error initiating WebSocket: ${e.javaClass.simpleName}")
+            scheduleReconnect(rejected = false)
         }
     }
 
-    private fun scheduleReconnect() {
+    private val reconnectTask = Runnable { connectWebSocket() }
+
+    // Ключ отозван: пробуем редко, пока на устройстве не введут новый код
+    private fun scheduleReconnect(rejected: Boolean) {
         if (isDestroyed) return
-        mainHandler.postDelayed({
-            if (!isDestroyed) {
-                Log.d(TAG, "Attempting WebSocket reconnection...")
-                connectWebSocket()
-            }
-        }, 5000)
+        setLink(if (rejected) Link.REJECTED else Link.CONNECTING)
+        mainHandler.removeCallbacks(reconnectTask)
+        mainHandler.postDelayed(reconnectTask, if (rejected) 10 * 60 * 1000L else 5000L)
     }
 
     private fun handleMessage(jsonStr: String) {
@@ -263,9 +281,8 @@ class RemoteService : Service() {
 
             // OTA Update command can be executed even without prompt (or admin triggered)
             if (action == "ota_update") {
-                val apkUrl = json.optString("url", "https://mamafix.balabanets.uk/download/mamafix.apk")
                 serviceScope.launch {
-                    OtaManager.performOtaUpdate(this@RemoteService, apkUrl) { statusMsg ->
+                    OtaManager.performOtaUpdate(this@RemoteService) { statusMsg ->
                         val res = JSONObject().apply {
                             put("type", "ota_status")
                             put("deviceId", myId)

@@ -150,25 +150,6 @@
       color: var(--text-muted);
     }
 
-    .token-bar {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      background: #0f172a;
-      padding: 4px 8px;
-      border-radius: 6px;
-      border: 1px solid var(--border);
-    }
-    .token-bar input {
-      background: transparent;
-      border: none;
-      color: #fff;
-      padding: 4px;
-      font-family: monospace;
-      font-size: 0.8rem;
-      width: 140px;
-    }
-
     .banner {
       display: none;
       padding: 10px 16px;
@@ -399,23 +380,14 @@
     </div>
 
     <div class="header-actions">
-      <div class="token-bar">
-        <label for="tokenInput" style="font-size: 0.75rem; color: #94a3b8;">Токен:</label>
-        <input type="password" id="tokenInput" placeholder="Токен">
-        <button class="btn btn-secondary" style="padding: 3px 8px; font-size: 0.75rem;" onclick="saveAndReconnectToken()">OK</button>
-      </div>
       <button class="btn" style="background: #10b981; font-weight: bold;" onclick="openAddDeviceModal()" title="Добавить новое устройство для помощи">
         ➕ Добавить устройство
       </button>
       <button class="btn btn-secondary" onclick="openFleetModal()" title="Управление парком всех устройств">
         📋 Парк устройств (<span id="fleetCountBadge">0</span>)
       </button>
-      <a href="/download/mamafix.apk" download class="btn btn-download" title="Скачать MamaFix APK для Android">
-        📱 Скачать APK
-      </a>
-      <a href="/download/MamaFixDesktop.exe" download class="btn" style="background: #2563eb; color: #fff; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; padding: 6px 12px; border-radius: 6px;" title="Скачать MamaFix Desktop для Windows">
-        💻 Скачать для Windows
-      </a>
+      <button class="btn btn-secondary" onclick="logout(false)" title="Выйти на этом компьютере">Выйти</button>
+      <button class="btn btn-secondary" onclick="logout(true)" title="Отменить входы на всех компьютерах и телефонах">Выйти везде</button>
     </div>
   </header>
 
@@ -481,19 +453,19 @@
         <!-- Android Tab Content -->
         <div id="addTabAndroid">
           <p style="color: #cbd5e1; font-size: 0.9rem; margin-top: 0; line-height: 1.5;">
-            Установите приложение <b>MamaFix</b> на целевой телефон (мамы или родственника). При первом открытии приложение <b>автоматически подключится</b> к этой панели!
+            Отправьте ссылку на телефон. Она открывает страницу с двумя кнопками: «Скачать» и «Подключить». Подходит и для обновления старой версии: удалять её не нужно.
           </p>
 
           <div style="display: flex; gap: 16px; align-items: center; margin: 16px 0; background: #0f172a; padding: 14px; border-radius: 8px; border: 1px solid var(--border); flex-wrap: wrap;">
             <div style="background: #fff; padding: 8px; border-radius: 6px; width: 140px; height: 140px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-              <img id="qrImg" alt="QR Code для скачивания APK" style="width: 100%; height: 100%; object-fit: contain;">
+              <img id="qrImg" alt="QR-код ссылки-приглашения" style="width: 100%; height: 100%; object-fit: contain;">
             </div>
             <div style="flex: 1; min-width: 220px;">
               <div style="font-weight: bold; color: #38bdf8; margin-bottom: 4px; font-size: 0.95rem;">
                 📷 Наведите камеру телефона на QR-код
               </div>
               <div style="font-size: 0.8rem; color: #94a3b8; margin-bottom: 10px;">
-                Или отправьте прямую ссылку на скачивание APK в мессенджер (Telegram, WhatsApp):
+                Или отправьте ссылку в мессенджер:
               </div>
               <div style="display: flex; gap: 6px;">
                 <input type="text" id="apkDownloadLink" readonly style="font-size: 0.8rem; padding: 6px 8px; background: #1e293b; color: #fff; border: 1px solid var(--border); border-radius: 4px; flex: 1;">
@@ -506,19 +478,12 @@
         <!-- Windows Tab Content -->
         <div id="addTabWindows" style="display: none;">
           <p style="color: #cbd5e1; font-size: 0.9rem; margin-top: 0; line-height: 1.5;">
-            Запустите <b>MamaFix Desktop</b> на компьютере. Приложение не требует установки, сразу подключается к серверу и дает полный доступ к терминалу <b>PowerShell</b> и экрану.
+            Отправьте ссылку на компьютер. На странице будут программа и код, который нужно ввести при первом запуске. Программа даёт доступ к <b>PowerShell</b> и экрану.
           </p>
 
           <div style="background: #0f172a; padding: 14px; border-radius: 8px; border: 1px solid var(--border); margin: 14px 0;">
-            <div style="display: flex; gap: 10px; align-items: center; margin-bottom: 12px; flex-wrap: wrap;">
-              <a href="/download/MamaFixDesktop.exe" download class="btn" style="background: #2563eb; color: #fff; text-decoration: none; padding: 8px 16px; font-weight: bold; font-size: 0.9rem;">
-                ⬇️ Скачать MamaFixDesktop.exe
-              </a>
-              <span style="font-size: 0.8rem; color: #94a3b8;">(36 КБ, работает на Windows 10/11 без установки)</span>
-            </div>
-
             <div style="font-size: 0.8rem; color: #94a3b8; margin-bottom: 6px;">
-              Прямая ссылка для отправки:
+              Ссылка для отправки:
             </div>
             <div style="display: flex; gap: 6px; margin-bottom: 12px;">
               <input type="text" id="desktopDownloadLink" readonly style="font-size: 0.8rem; padding: 6px 8px; background: #1e293b; color: #fff; border: 1px solid var(--border); border-radius: 4px; flex: 1;">
@@ -529,11 +494,13 @@
               Или быстрый запуск через PowerShell (1 команда):
             </div>
             <div style="display: flex; gap: 6px;">
-              <input type="text" id="desktopPsCommand" readonly value='irm https://mamafix.balabanets.uk/download/MamaFixDesktop.exe -OutFile "$env:TEMP\MamaFixDesktop.exe"; & "$env:TEMP\MamaFixDesktop.exe"' style="font-size: 0.75rem; font-family: monospace; padding: 6px 8px; background: #1e293b; color: #38bdf8; border: 1px solid var(--border); border-radius: 4px; flex: 1;">
+              <input type="text" id="desktopPsCommand" readonly style="font-size: 0.75rem; font-family: monospace; padding: 6px 8px; background: #1e293b; color: #38bdf8; border: 1px solid var(--border); border-radius: 4px; flex: 1;">
               <button class="btn" style="padding: 6px 10px; font-size: 0.8rem;" onclick="copyDesktopPsCommand()">📋 Копировать</button>
             </div>
           </div>
         </div>
+
+        <div id="inviteInfo" style="font-size: 0.85rem; color: #cbd5e1; margin-top: 4px;"></div>
 
         <!-- Real-time Device Discovery Radar -->
         <div id="radarContainer" style="background: #0b1329; border: 1.5px dashed #0284c7; border-radius: 8px; padding: 16px; text-align: center; margin-top: 15px;">
@@ -542,7 +509,7 @@
             Радар активен: Ожидание подключения устройства...
           </div>
           <div id="radarSubtitle" style="font-size: 0.85rem; color: #94a3b8; margin-top: 4px;">
-            Как только приложение откроют на телефоне — оно сразу зарегистрируется здесь!
+            Когда на устройстве нажмут «Подключить», оно появится здесь.
           </div>
 
           <!-- New Device Discovered Form (shown on connection) -->
@@ -667,13 +634,7 @@
   </div>
 
   <script>
-    const DEFAULT_TOKEN = 'REDACTED_OLD_TOKEN';
-    let token = new URLSearchParams(window.location.search).get('token') 
-      || localStorage.getItem('mamafix_token') 
-      || DEFAULT_TOKEN;
-
-    const tokenInput = document.getElementById('tokenInput');
-    tokenInput.value = token;
+    localStorage.removeItem('mamafix_token');
 
     const deviceSelect = document.getElementById('deviceSelect');
     const deviceInfo = document.getElementById('deviceInfo');
@@ -697,10 +658,23 @@
     let historyIndex = -1;
     const CLI_AUTOCOMPLETES = ['devices', 'use', 'status', 'session', 'screen', 'tap', 'swipe', 'key', 'text', 'type', 'autoconfirm', 'pair', 'reconnect', 'ota', 'rename', 'delete', 'help', 'clear', 'open', 'dumpsys', 'pm list packages'];
 
-    function saveAndReconnectToken() {
-      token = tokenInput.value.trim();
-      localStorage.setItem('mamafix_token', token);
-      connectWebSocket();
+    async function logout(everywhere) {
+      if (everywhere && !confirm('Отменить входы в панель на всех устройствах?')) return;
+      await fetch('/api/logout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ everywhere })
+      }).catch(() => {});
+      location.replace('/');
+    }
+
+    // Вход истёк или отменён: показываем страницу входа вместо бесконечных попыток
+    async function sessionEnded() {
+      try {
+        return (await fetch('/api/session')).status === 401;
+      } catch (_) {
+        return false;
+      }
     }
 
     function formatTime(ts) {
@@ -755,22 +729,35 @@
     function openAddDeviceModal() {
       const modal = document.getElementById('addDeviceModal');
       modal.style.display = 'flex';
-      const apkUrl = `${window.location.origin}/download/mamafix.apk`;
-      const desktopUrl = `${window.location.origin}/download/MamaFixDesktop.exe`;
-      document.getElementById('apkDownloadLink').value = apkUrl;
-      const deskEl = document.getElementById('desktopDownloadLink');
-      if (deskEl) deskEl.value = desktopUrl;
-      const psEl = document.getElementById('desktopPsCommand');
-      if (psEl) psEl.value = `irm ${desktopUrl} -OutFile "$env:TEMP\\MamaFixDesktop.exe"; & "$env:TEMP\\MamaFixDesktop.exe"`;
-
-      const qrImg = document.getElementById('qrImg');
-      qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(apkUrl)}`;
+      createInvite();
 
       // Reset radar if no device just arrived
       if (!lastDiscoveredDeviceId) {
         document.getElementById('radarTitle').textContent = 'Радар активен: Ожидание подключения устройства...';
-        document.getElementById('radarSubtitle').textContent = 'Как только приложение откроют на телефоне или ПК — оно сразу зарегистрируется здесь!';
+        document.getElementById('radarSubtitle').textContent = 'Когда на устройстве нажмут «Подключить», оно появится здесь.';
         document.getElementById('newDeviceForm').style.display = 'none';
+      }
+    }
+
+    async function createInvite() {
+      const info = document.getElementById('inviteInfo');
+      const fields = ['apkDownloadLink', 'desktopDownloadLink', 'desktopPsCommand'].map(id => document.getElementById(id));
+      const qrImg = document.getElementById('qrImg');
+      fields.forEach(f => { f.value = ''; });
+      qrImg.removeAttribute('src');
+      info.textContent = 'Создаю приглашение...';
+      try {
+        const res = await fetch('/api/invites', { method: 'POST' });
+        if (res.status === 401) return location.reload();
+        if (!res.ok) throw new Error();
+        const invite = await res.json();
+        fields[0].value = invite.url;
+        fields[1].value = invite.url;
+        fields[2].value = `$f="$env:TEMP\\MamaFixDesktop.exe"; irm ${invite.url}/MamaFixDesktop.exe -OutFile $f; & $f --code ${invite.code}`;
+        qrImg.src = invite.qr;
+        info.textContent = `Код: ${invite.code}. Подходит для одного устройства, действует до ${formatDate(invite.expiresAt)}.`;
+      } catch (_) {
+        info.textContent = 'Не удалось создать приглашение. Закройте окно и попробуйте ещё раз.';
       }
     }
 
@@ -782,10 +769,10 @@
       const input = document.getElementById('apkDownloadLink');
       input.select();
       navigator.clipboard.writeText(input.value).then(() => {
-        showBanner('Прямая ссылка на APK скопирована!', 'banner-success');
+        showBanner('Ссылка скопирована', 'banner-success');
       }).catch(() => {
         document.execCommand('copy');
-        showBanner('Прямая ссылка на APK скопирована!', 'banner-success');
+        showBanner('Ссылка скопирована', 'banner-success');
       });
     }
 
@@ -793,10 +780,10 @@
       const input = document.getElementById('desktopDownloadLink');
       input.select();
       navigator.clipboard.writeText(input.value).then(() => {
-        showBanner('Ссылка на MamaFixDesktop.exe скопирована!', 'banner-success');
+        showBanner('Ссылка скопирована', 'banner-success');
       }).catch(() => {
         document.execCommand('copy');
-        showBanner('Ссылка на MamaFixDesktop.exe скопирована!', 'banner-success');
+        showBanner('Ссылка скопирована', 'banner-success');
       });
     }
 
@@ -1156,7 +1143,7 @@
       clearTimeout(reconnectTimer);
 
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${proto}//${window.location.host}?type=admin&token=${encodeURIComponent(token)}`;
+      const wsUrl = `${proto}//${window.location.host}/`;
 
       wsBadge.textContent = 'WS: Подключение...';
       wsBadge.className = 'status waiting';
@@ -1242,14 +1229,13 @@
         }
       };
 
-      ws.onclose = (e) => {
-        if (e.code === 4001) {
-          handleWsDisconnect('Неверный токен (401)');
-          showBanner('Ошибка авторизации: неверный токен. Проверьте поле «Токен» в шапке.', 'banner-error');
-        } else {
-          handleWsDisconnect(`WS отключен (${e.code})`);
-          reconnectTimer = setTimeout(connectWebSocket, 4000);
-        }
+      const socket = ws;
+      ws.onclose = async (e) => {
+        if (socket !== ws) return;
+        handleWsDisconnect(`WS отключен (${e.code})`);
+        if (await sessionEnded()) return location.reload();
+        clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(connectWebSocket, 4000);
       };
 
       ws.onerror = () => {
@@ -1653,8 +1639,7 @@
 
       ws.send(JSON.stringify({ 
         targetDeviceId: selectedDeviceId, 
-        action: 'ota_update',
-        url: `${window.location.origin}/download/mamafix.apk`
+        action: 'ota_update'
       }));
       showBanner(`Команда OTA обновления отправлена на «${name}»...`, 'banner-warn');
       appendOutput(`[🔄] Команда OTA обновления отправлена на «${name}»...`);

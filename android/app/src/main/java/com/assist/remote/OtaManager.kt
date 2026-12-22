@@ -46,17 +46,17 @@ object OtaManager {
 
     suspend fun performOtaUpdate(
         context: Context,
-        downloadUrl: String,
         onProgress: suspend (String) -> Unit
     ): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
-            onProgress("Загрузка обновления с $downloadUrl...")
-            Log.d(TAG, "Downloading update from $downloadUrl")
+            // Адрес из команды не принимаем: обновление берём только со своего сервера
+            val downloadUrl = "${Enrollment.httpBase(context)}/download/mamafix.apk"
+            onProgress("Загрузка обновления...")
 
             val targetFile = File(context.getExternalFilesDir(null), "update.apk")
             if (targetFile.exists()) targetFile.delete()
 
-            val request = Request.Builder().url(downloadUrl).build()
+            val request = Enrollment.authorize(context, Request.Builder().url(downloadUrl)).build()
             val response = httpClient.newCall(request).execute()
             if (!response.isSuccessful) {
                 val err = "HTTP ошибка загрузки: ${response.code}"

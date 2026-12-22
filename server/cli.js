@@ -4,23 +4,16 @@
  * MamaFix Standalone Terminal CLI
  * Usage:
  *   node cli.js
- *   node cli.js --url wss://mamafix.balabanets.uk --token REDACTED_OLD_TOKEN
+ *   node cli.js --url wss://адрес-сервера
+ * Пароль панели вводится вручную и нигде не сохраняется.
  */
 
 import readline from 'readline';
 import fs from 'fs';
 import path from 'path';
+import WebSocket from 'ws';
+import { askHidden } from './prompt.js';
 
-let WS = typeof WebSocket !== 'undefined' ? WebSocket : null;
-if (!WS) {
-  try {
-    const wsMod = await import('ws');
-    WS = wsMod.default || wsMod;
-  } catch (e) {
-    console.error('Ошибка: WebSocket не найден. Обновите Node.js до v21+ или выполните npm install.');
-    process.exit(1);
-  }
-}
 
 const args = process.argv.slice(2);
 function getArg(flag, defaultValue) {
@@ -30,7 +23,6 @@ function getArg(flag, defaultValue) {
 }
 
 const SERVER_URL = getArg('--url', process.env.SERVER_URL || 'wss://mamafix.balabanets.uk');
-const AUTH_TOKEN = getArg('--token', process.env.AUTH_TOKEN || 'REDACTED_OLD_TOKEN');
 
 // ANSI Colors
 const C = {
@@ -283,8 +275,7 @@ function handleCommand(line) {
     case 'ota':
     case 'update':
       if (!ensureActiveDevice()) return;
-      const otaUrl = `${SERVER_URL.replace('ws://', 'http://').replace('wss://', 'https://')}/download/mamafix.apk`;
-      ws.send(JSON.stringify({ targetDeviceId: activeDevice.id, action: 'ota_update', url: otaUrl }));
+      ws.send(JSON.stringify({ targetDeviceId: activeDevice.id, action: 'ota_update' }));
       console.log(`${C.yellow}[⬆️] Запущено OTA обновление на «${activeDevice.name}»...${C.reset}`);
       rl.prompt();
       break;
@@ -386,16 +377,25 @@ function ensureActiveDevice() {
   return true;
 }
 
-function connect() {
-  let wsUrl = SERVER_URL;
-  if (!wsUrl.includes('?')) {
-    wsUrl += `?type=admin&token=${encodeURIComponent(AUTH_TOKEN)}`;
-  } else {
-    wsUrl += `&type=admin&token=${encodeURIComponent(AUTH_TOKEN)}`;
+async function login() {
+  if (!process.stdin.isTTY) throw new Error('запустите команду в терминале, чтобы ввести пароль');
+  const password = await askHidden('Пароль панели: ');
+  const res = await fetch(`${SERVER_URL.replace(/^ws/, 'http')}/api/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password })
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || `ответ сервера ${res.status}`);
   }
+  return res.headers.get('set-cookie').split(';')[0];
+}
 
+async function connect() {
   console.log(`${C.gray}Подключение к ${SERVER_URL}...${C.reset}`);
-  ws = new WS(wsUrl);
+  const cookie = await login();
+  ws = new WebSocket(SERVER_URL, { headers: { Cookie: cookie } });
 
   const onOpen = () => {
     console.log(`${C.green}✅ Успешно подключено к серверу MamaFix!${C.reset}`);
@@ -506,4 +506,7 @@ function initReadline() {
   });
 }
 
-connect();
+connect().catch((err) => {
+  console.error(`${C.red}[!] Не удалось войти: ${err.message}${C.reset}`);
+  process.exit(1);
+});

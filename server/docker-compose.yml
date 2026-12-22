@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   assist-server:
     build: .
@@ -7,9 +5,15 @@ services:
     restart: unless-stopped
     environment:
       - PORT=3000
-      - AUTH_TOKEN=REDACTED_OLD_TOKEN
+      - PUBLIC_URL=https://mamafix.balabanets.uk
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
-      - ./server.js:/app/server.js
-      - ./public:/app/public
+      # Пароль (хеш), сессии и ключи устройств (хеши). В git не попадает
+      - ./data:/app/data
+      # Готовые приложения. Отдаются только после входа или по приглашению
+      - ./downloads:/app/downloads:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
