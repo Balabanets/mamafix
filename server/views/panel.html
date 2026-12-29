@@ -694,12 +694,19 @@
 
     function escapeHtml(str) {
       if (!str) return '';
-      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
     function escapeJs(str) {
       if (!str) return '';
-      return String(str).replace(/'/g, "\\'").replace(/"/g, '\\"');
+      return escapeHtml(
+        String(str)
+          .replace(/\\/g, '\\\\')
+          .replace(/'/g, "\\'")
+          .replace(/"/g, '\\"')
+          .replace(/\r/g, '\\r')
+          .replace(/\n/g, '\\n')
+      );
     }
 
     /* ─── Modal Management & Fleet Control ─── */
@@ -868,7 +875,7 @@
           ? (isWin ? `<span style="color:#38bdf8; font-weight:bold;">💻 PowerShell</span>` : (dev.adbReady ? `<span style="color:#4ade80; font-weight:bold;">🟢 Активен</span>` : `<span style="color:#f87171;">🔴 Не подкл.</span>`))
           : `<span style="color:#64748b;">—</span>`;
 
-        const verStr = dev.verName ? `v${dev.verName}` : '—';
+        const verStr = dev.verName ? `v${escapeHtml(dev.verName)}` : '—';
         const otaTag = dev.updateAvailable ? ` <span style="color:#f59e0b; font-size: 0.75rem;" title="Доступно обновление">⬆️</span>` : '';
 
         tr.innerHTML = `
@@ -876,19 +883,19 @@
           <td style="padding: 10px 12px; font-weight: 600; color: #fff;">
             <div style="display: flex; align-items: center; gap: 6px;">
               <span>${devIcon}${escapeHtml(dev.name)}</span>
-              <button class="quick-btn" style="padding: 2px 6px; font-size: 0.75rem;" onclick="promptRenameDevice('${dev.id}', '${escapeJs(dev.name)}')" title="Переименовать">✏️</button>
+              <button class="quick-btn" style="padding: 2px 6px; font-size: 0.75rem;" onclick="promptRenameDevice('${escapeJs(dev.id)}', '${escapeJs(dev.name)}')" title="Переименовать">✏️</button>
             </div>
-            <div style="font-size: 0.72rem; color: #64748b; font-family: monospace;">${dev.id}</div>
+            <div style="font-size: 0.72rem; color: #64748b; font-family: monospace;">${escapeHtml(dev.id)}</div>
           </td>
           <td style="padding: 10px 12px; color: #cbd5e1;">${escapeHtml(dev.model || '—')}</td>
           <td style="padding: 10px 12px; color: #cbd5e1;">${verStr}${otaTag}</td>
           <td style="padding: 10px 12px;">${adbBadge}</td>
           <td style="padding: 10px 12px; font-family: monospace; font-size: 0.8rem; color: #94a3b8;">${escapeHtml(dev.ip || '—')}</td>
           <td style="padding: 10px 12px; text-align: center; white-space: nowrap;">
-            <button class="btn ${isSel ? 'btn-secondary' : ''}" style="font-size: 0.75rem; padding: 4px 10px; margin-right: 4px;" onclick="selectFleetDevice('${dev.id}')" ${isSel ? 'disabled' : ''}>
+            <button class="btn ${isSel ? 'btn-secondary' : ''}" style="font-size: 0.75rem; padding: 4px 10px; margin-right: 4px;" onclick="selectFleetDevice('${escapeJs(dev.id)}')" ${isSel ? 'disabled' : ''}>
               ${isSel ? '✓ Выбрано' : 'Управление'}
             </button>
-            <button class="btn btn-warn" style="font-size: 0.75rem; padding: 4px 8px; background: rgba(239, 68, 68, 0.2); border: 1px solid #ef4444; color: #fca5a5;" onclick="deleteDeviceFromFleet('${dev.id}', '${escapeJs(dev.name)}')" title="Удалить из реестра">
+            <button class="btn btn-warn" style="font-size: 0.75rem; padding: 4px 8px; background: rgba(239, 68, 68, 0.2); border: 1px solid #ef4444; color: #fca5a5;" onclick="deleteDeviceFromFleet('${escapeJs(dev.id)}', '${escapeJs(dev.name)}')" title="Удалить из реестра">
               🗑️
             </button>
           </td>
@@ -987,7 +994,7 @@
               cliPromptDevice.textContent = dev.name;
               cliPromptDevice.className = 'cli-prompt-device';
             }
-            deviceInfo.textContent = `Модель: ${dev.model} | Клиент: Windows Desktop v1.0 | IP: ${dev.ip || '—'}`;
+            deviceInfo.textContent = `Модель: ${dev.model} | Клиент: Windows Desktop v${dev.verName || '2.0'} | IP: ${dev.ip || '—'}`;
           } else {
             const accText = dev.accessibilityReady ? '🟢 Экран: Готов' : '🔴 Экран: Выключен';
             const adbText = dev.adbReady ? '🟢 ADB: Активен' : '⚪ ADB: Оффлайн';
